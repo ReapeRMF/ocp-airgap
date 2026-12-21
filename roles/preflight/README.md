@@ -135,9 +135,9 @@ ansible-playbook -i roles/preflight/tests/inventory roles/preflight/tests/test.y
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `pxe_subnet not set` (WARN) | `pxe_subnet` is not in inventory. | Set `pxe_subnet` in inventory. |
-| `TEST-NET example address` (WARN) | An example value from RFC 5737 is still in use. | Set the real `bastion_ip` or `pxe_subnet`. |
-| `systemd is not reachable` (WARN) | The host has no running systemd, for example a container. | Run the role on the bastion. |
-| `firewalld is installed but inactive` (FAIL) | firewalld is stopped. | Start and enable firewalld, or set `preflight_check_firewalld=false` if you skip firewalld on purpose. |
-| `offline wheels ... does not exist` (WARN) | Wheels were not staged. | Copy the bundled wheels into `offline_wheel_dir` before an air-gapped install. |
-| `GiB free, below preflight_disk_min_free_gib` (FAIL) | A filesystem is nearly full. | Free space, or lower the threshold if it is too high for this host. |
+| `... is TEST-NET (RFC 5737)` (WARN) | An example value from RFC 5737 is still in use. | Set the real `bastion_ip` or `pxe_subnet`. |
+| `systemd not reachable; cannot check <service>` (WARN) | The host has no running systemd, for example a container. | Run the role on the bastion. |
+| `firewalld installed but inactive` (FAIL) | firewalld is stopped. | Start and enable firewalld, or set `preflight_check_firewalld=false` if you skip firewalld on purpose. |
+| `<dir> missing; hw_collector falls back to PyPI ...` (WARN) | Wheels were not staged. | Copy the bundled wheels into `offline_wheel_dir` before an air-gapped install. |
+| `... GiB free, below the minimum of N` (FAIL) | A filesystem is nearly full. | Free space, or lower the threshold if it is too high for this host. |
 | `ocp-metal-ui ... did not answer HTTP 200` (FAIL) | The UI is down or on another URL. | Check the UI service, or set `preflight_metal_ui_url`. |

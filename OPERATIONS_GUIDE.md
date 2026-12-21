@@ -143,7 +143,7 @@ A server whose report still exists gets HTTP 409 on its next enroll, so remove a
 
 Before troubleshooting a single symptom, run the read-only checks. `roles/preflight` checks bastion readiness (network inputs, firewalld, httpd, offline wheels, disk space) and prints one PASS / WARN / FAIL summary. `playbooks/pipeline_status.yml` reports every pipeline stage, from bastion services and PXE discovery to collector reports, ocp-metal-ui, and install readiness. Neither changes the host:
 ```bash
-ansible-playbook -i environments/dev/hosts roles/preflight/tests/test.yml --ask-become-pass
+ansible-playbook -i environments/dev/hosts roles/preflight/tests/test.yml
 ansible-playbook -i environments/dev/hosts playbooks/pipeline_status.yml --ask-become-pass
 ```
 

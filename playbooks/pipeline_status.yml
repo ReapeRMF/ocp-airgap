@@ -46,9 +46,9 @@
     - name: Validate the optional-stage switches
       ansible.builtin.assert:
         that:
-          - pipeline_status_check_metal_ui | string | lower is in ['auto', 'true', 'false', 'yes', 'no']
-          - pipeline_status_check_install_runner | string | lower is in ['auto', 'true', 'false', 'yes', 'no']
-        fail_msg: pipeline_status_check_metal_ui and pipeline_status_check_install_runner must be auto, true, or false.
+          - pipeline_status_check_metal_ui | string | lower is in ['auto', 'true', 'false', 'yes', 'no', 'on', 'off', '1', '0']
+          - pipeline_status_check_install_runner | string | lower is in ['auto', 'true', 'false', 'yes', 'no', 'on', 'off', '1', '0']
+        fail_msg: pipeline_status_check_metal_ui and pipeline_status_check_install_runner must be auto, true, or false (yes/no, on/off, and 1/0 also work).
 
     - name: Start with an empty status list
       ansible.builtin.set_fact:
@@ -128,6 +128,8 @@
       loop: [vmlinuz, initrd.img]
       register: pipeline_status_images
 
+    # An unreadable parent directory (for example without become) makes stat
+    # fail. Record UNKNOWN later instead of stopping the report.
     - name: Stat the collector token files (existence and mode only, never contents)
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -136,6 +138,7 @@
         - "{{ pipeline_status_admin_token }}"
         - "{{ pipeline_status_enroll_token }}"
       register: pipeline_status_tokens
+      failed_when: false
 
     - name: Record PXE and iPXE discovery status
       ansible.builtin.set_fact:
@@ -159,7 +162,10 @@
                  'detail': (pipeline_status_discovery_dir ~ '/' ~ r.item) ~ (' present' if present else ' missing or empty')}) -%}
           {%- endfor -%}
           {%- for r in pipeline_status_tokens.results -%}
-          {%- if r.stat.exists -%}
+          {%- if (r.failed | default(false)) or (r.stat is not defined) -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': r.item | basename, 'status': 'UNKNOWN',
+                 'detail': r.item ~ ' not visible without root; rerun with --ask-become-pass'}) -%}
+          {%- elif r.stat.exists -%}
           {%- set _ = out.append({'stage': '2 pxe', 'check': r.item | basename, 'status': 'PASS',
                  'detail': r.item ~ ' present, mode ' ~ (r.stat.mode | default('?')) ~ ' (contents not read)'}) -%}
           {%- else -%}
@@ -215,7 +221,7 @@
     - name: Decide whether to check ocp-metal-ui
       ansible.builtin.set_fact:
         pipeline_status_ui_present: "{{ pipeline_status_ui_detect.results | selectattr('stat.exists') | list | length > 0 }}"
-        pipeline_status_ui_mode: "{{ pipeline_status_check_metal_ui | string | lower }}"
+        pipeline_status_ui_mode: "mode-{{ pipeline_status_check_metal_ui | string | lower }}"
 
     - name: Probe the ocp-metal-ui health endpoint
       ansible.builtin.uri:
@@ -228,14 +234,16 @@
       failed_when: false
       changed_when: false
       check_mode: false
-      when: pipeline_status_ui_mode in ['true', 'yes'] or (pipeline_status_ui_mode == 'auto' and (pipeline_status_ui_present | bool))
+      when: >-
+        pipeline_status_ui_mode in ['mode-true', 'mode-yes', 'mode-on', 'mode-1']
+        or (pipeline_status_ui_mode == 'mode-auto' and (pipeline_status_ui_present | bool))
 
     - name: Record ocp-metal-ui status
       ansible.builtin.set_fact:
         pipeline_status_results: |-
-          {%- if pipeline_status_ui_mode in ['false', 'no'] -%}
+          {%- if pipeline_status_ui_mode in ['mode-false', 'mode-no', 'mode-off', 'mode-0'] -%}
           {%- set row = {'stage': '4 metal-ui', 'check': 'ocp-metal-ui', 'status': 'SKIPPED', 'detail': 'disabled by pipeline_status_check_metal_ui=false'} -%}
-          {%- elif pipeline_status_ui_mode == 'auto' and not (pipeline_status_ui_present | bool) -%}
+          {%- elif pipeline_status_ui_mode == 'mode-auto' and not (pipeline_status_ui_present | bool) -%}
           {%- set row = {'stage': '4 metal-ui', 'check': 'ocp-metal-ui', 'status': 'NOT DEPLOYED',
                  'detail': 'standalone: no ocp-metal-ui unit or ' ~ pipeline_status_metal_ui_dir ~ ' found'} -%}
           {%- elif (pipeline_status_ui_probe.status | default(-1) | int) == 200 -%}
@@ -258,7 +266,7 @@
     - name: Decide whether to check the install runner
       ansible.builtin.set_fact:
         pipeline_status_runner_present: "{{ pipeline_status_runner_detect.results | selectattr('stat.exists') | list | length > 0 }}"
-        pipeline_status_runner_mode: "{{ pipeline_status_check_install_runner | string | lower }}"
+        pipeline_status_runner_mode: "mode-{{ pipeline_status_check_install_runner | string | lower }}"
 
     - name: Query the install runner path unit
       ansible.builtin.command:
@@ -269,7 +277,9 @@
       check_mode: false
       when:
         - pipeline_status_systemctl.stat.exists
-        - pipeline_status_runner_mode in ['true', 'yes'] or (pipeline_status_runner_mode == 'auto' and (pipeline_status_runner_present | bool))
+        - >-
+          pipeline_status_runner_mode in ['mode-true', 'mode-yes', 'mode-on', 'mode-1']
+          or (pipeline_status_runner_mode == 'mode-auto' and (pipeline_status_runner_present | bool))
 
     - name: Stat the install request directory
       ansible.builtin.stat:
@@ -279,11 +289,12 @@
     - name: Record install readiness
       ansible.builtin.set_fact:
         pipeline_status_results: |-
-          {%- if pipeline_status_runner_mode in ['false', 'no'] -%}
+          {%- if pipeline_status_runner_mode in ['mode-false', 'mode-no', 'mode-off', 'mode-0'] -%}
           {%- set row = {'stage': '5 install', 'check': 'ocp-install-runner', 'status': 'SKIPPED',
                  'detail': 'disabled by pipeline_status_check_install_runner=false'} -%}
           {%- elif not (pipeline_status_runner_present | bool) -%}
-          {%- set row = {'stage': '5 install', 'check': 'ocp-install-runner', 'status': 'NOT DEPLOYED' if pipeline_status_runner_mode == 'auto' else 'FAIL',
+          {%- set row = {'stage': '5 install', 'check': 'ocp-install-runner',
+                 'status': 'NOT DEPLOYED' if pipeline_status_runner_mode == 'mode-auto' else 'FAIL',
                  'detail': 'standalone: ' ~ pipeline_status_runner_binary ~ ' and ' ~ pipeline_status_runner_path_unit ~ ' not found'} -%}
           {%- else -%}
           {%- set props = {} -%}
