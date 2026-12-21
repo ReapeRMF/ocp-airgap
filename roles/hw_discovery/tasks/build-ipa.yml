@@ -258,6 +258,17 @@
   # The builder always recompiles. Preceding tasks delete the previous artifacts.
   changed_when: true
 
+# In --check mode the build command is skipped, so on a host that has not
+# built yet the artifacts do not exist and the copy below would fail.
+- name: Check whether the built kernel and initramfs exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.kernel"
+    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
+  register: hw_discovery_ipa_artifacts
+  when: ansible_check_mode | bool
+
 - name: Move kernel and initramfs to configured output location
   ansible.builtin.copy:
     src: "{{ item.src }}"
@@ -270,7 +281,8 @@
     - src: "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
       dest: "{{ ipa_output_dir }}/initrd.img"
   become: true
-
-# FIXED: Automatically re-renders and updates your active iPXE boot menu configuration immediately
-- name: Automatically deploy/refresh iPXE boot menu to match new image paths
-  ansible.builtin.include_tasks: deploy_ipxe_menu.yml
+  when: >-
+    not (ansible_check_mode | bool)
+    or (hw_discovery_ipa_artifacts.results | default([])
+        | selectattr('stat.exists', 'defined')
+        | selectattr('stat.exists') | list | length == 2)

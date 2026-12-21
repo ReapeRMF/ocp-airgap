@@ -3,3 +3,6 @@
   ansible.builtin.service:
     name: hw_collector
     state: restarted
+    # Pick up a changed unit file without a separate daemon-reload task.
+    daemon_reload: true
+  when: hw_collector_unit_file.stat.exists | default(true)

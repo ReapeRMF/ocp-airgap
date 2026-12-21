@@ -88,19 +88,52 @@
           become: true
       when: collector_auth_token | default('') | length == 0
 
+    # In --check mode token.yml cannot create the token file on a fresh host,
+    # so only read it when it exists.
+    - name: Check whether the admin token file exists
+      ansible.builtin.stat:
+        path: "{{ collector_token_path | default('/etc/hw-collector/auth_token') }}"
+      register: hw_discovery_token_file
+      become: true
+      when: collector_auth_token | default('') | length == 0
+
     - name: Read the admin token from the bastion
       ansible.builtin.slurp:
         src: "{{ collector_token_path | default('/etc/hw-collector/auth_token') }}"
       register: hw_discovery_token_slurp
       become: true
       no_log: true
-      when: collector_auth_token | default('') | length == 0
+      when:
+        - collector_auth_token | default('') | length == 0
+        - hw_discovery_token_file.stat.exists | default(false)
 
     - name: Publish the admin token read from disk
       ansible.builtin.set_fact:
         hw_discovery_collector_token: "{{ hw_discovery_token_slurp.content | b64decode | trim }}"
       no_log: true
-      when: collector_auth_token | default('') | length == 0
+      when:
+        - collector_auth_token | default('') | length == 0
+        - hw_discovery_token_file.stat.exists | default(false)
+
+    - name: Use a placeholder admin token for the rest of this check-mode run
+      ansible.builtin.set_fact:
+        hw_discovery_collector_token: check-mode-placeholder
+      no_log: true
+      when:
+        - ansible_check_mode | bool
+        - collector_auth_token | default('') | length == 0
+        - not (hw_discovery_token_file.stat.exists | default(false))
+
+    - name: Require the admin token outside check mode
+      ansible.builtin.assert:
+        that:
+          - hw_discovery_token_file.stat.exists | default(false)
+        fail_msg: >-
+          No admin token at {{ collector_token_path | default('/etc/hw-collector/auth_token') }}.
+          Run the hw_collector role first, or pass collector_auth_token.
+      when:
+        - not (ansible_check_mode | bool)
+        - collector_auth_token | default('') | length == 0
 
     # --- FLUSH THE COMPLETE SYNCHRONIZED METRIC DATA PACKET TO BACKEND ---
     - name: Stream complete unified hardware inventory report packet to permanent storage
