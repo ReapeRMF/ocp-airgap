@@ -10,27 +10,16 @@
     state: directory
     mode: '0755'
   loop:
-    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/dib-build/elements/hw-discovery/install.d"
+    - "{{ hw_discovery_build_cache }}/dib-build/elements/hw-discovery/install.d"
     - "{{ ipa_output_dir }}"
-
-- name: Clean previous IPA build artifacts
-  tags:
-    - hw_discovery
-    - hw_discovery_image
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  loop:
-    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery"
-    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.kernel"
-    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
+  become: true
 
 - name: Generate the hw-discovery element layout dynamically
   tags:
     - hw_discovery
     - hw_discovery_image
   ansible.builtin.copy:
-    dest: "{{ lookup('env', 'HOME') }}/.cache/ipa-build/dib-build/elements/hw-discovery/install.d/99-hw-discovery"
+    dest: "{{ hw_discovery_build_cache }}/dib-build/elements/hw-discovery/install.d/99-hw-discovery"
     mode: '0755'
     content: |
       #!/bin/bash
@@ -253,6 +242,74 @@
 
       # 3. Natively enable the service using systemd tooling within chroot
       systemctl enable hw-discovery.service
+  become: true
+
+# Rebuild only when asked, when the published image is missing, or when the
+# generated element (which bakes in bastion_ip and collector_port) changed
+# since the last build. The stamp is the element file's checksum, written
+# after a successful publish.
+- name: Check the published discovery image
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop:
+    - "{{ ipa_output_dir }}/vmlinuz"
+    - "{{ ipa_output_dir }}/initrd.img"
+    - "{{ hw_discovery_build_cache }}/dib-build/elements/hw-discovery/install.d/99-hw-discovery"
+    - "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
+  register: hw_discovery_build_state
+
+- name: Read the stamp of the last successful discovery image build
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.slurp:
+    src: "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
+  register: hw_discovery_build_stamp
+  when: hw_discovery_build_state.results[3].stat.exists | bool
+
+- name: Decide whether the discovery image must be rebuilt
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.set_fact:
+    hw_discovery_rebuild_needed: >-
+      {{
+        (hw_discovery_force_rebuild | bool)
+        or not (hw_discovery_build_state.results[0].stat.exists | bool)
+        or not (hw_discovery_build_state.results[1].stat.exists | bool)
+        or not (hw_discovery_build_state.results[3].stat.exists | bool)
+        or ((hw_discovery_build_stamp.content | default('') | b64decode | trim)
+            != (hw_discovery_build_state.results[2].stat.checksum | default('missing')))
+      }}
+
+- name: Report that the published discovery image is current
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.debug:
+    msg: >-
+      {{ ipa_output_dir }} already holds the discovery image built from the
+      current settings. Skipping the rebuild. Pass -e hw_discovery_force_rebuild=true
+      to rebuild anyway.
+  when: not (hw_discovery_rebuild_needed | bool)
+
+- name: Clean previous IPA build artifacts
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  when: hw_discovery_rebuild_needed | bool
+  become: true
+  loop:
+    - "{{ hw_discovery_build_cache }}/ipa-hw-discovery"
+    - "{{ hw_discovery_build_cache }}/ipa-hw-discovery.kernel"
+    - "{{ hw_discovery_build_cache }}/ipa-hw-discovery.initramfs"
 
 - name: Build custom IPA Image (CentOS Stream 9 framework)
   tags:
@@ -262,13 +319,14 @@
     cmd: >-
       ironic-python-agent-builder centos
       -r 9-stream
-      --elements-path {{ lookup('env', 'HOME') }}/.cache/ipa-build/dib-build/elements
+      --elements-path {{ hw_discovery_build_cache }}/dib-build/elements
       -e hw-discovery
-      -o {{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery
+      -o {{ hw_discovery_build_cache }}/ipa-hw-discovery
   become: true
   become_flags: "-H -S"
   # The builder always recompiles. Preceding tasks delete the previous artifacts.
   changed_when: true
+  when: hw_discovery_rebuild_needed | bool
 
 # In --check mode the build command is skipped, so on a host that has not
 # built yet the artifacts do not exist and the copy below would fail.
@@ -279,10 +337,12 @@
   ansible.builtin.stat:
     path: "{{ item }}"
   loop:
-    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.kernel"
-    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
+    - "{{ hw_discovery_build_cache }}/ipa-hw-discovery.kernel"
+    - "{{ hw_discovery_build_cache }}/ipa-hw-discovery.initramfs"
   register: hw_discovery_ipa_artifacts
-  when: ansible_check_mode | bool
+  when:
+    - ansible_check_mode | bool
+    - hw_discovery_rebuild_needed | bool
 
 - name: Move kernel and initramfs to configured output location
   tags:
@@ -294,16 +354,31 @@
     mode: '0644'
     remote_src: true
   loop:
-    - src: "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.kernel"
+    - src: "{{ hw_discovery_build_cache }}/ipa-hw-discovery.kernel"
       dest: "{{ ipa_output_dir }}/vmlinuz"
-    - src: "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
+    - src: "{{ hw_discovery_build_cache }}/ipa-hw-discovery.initramfs"
       dest: "{{ ipa_output_dir }}/initrd.img"
   become: true
-  when: >-
-    not (ansible_check_mode | bool)
-    or (hw_discovery_ipa_artifacts.results | default([])
-        | selectattr('stat.exists', 'defined')
-        | selectattr('stat.exists') | list | length == 2)
+  when:
+    - hw_discovery_rebuild_needed | bool
+    - >-
+      not (ansible_check_mode | bool)
+      or (hw_discovery_ipa_artifacts.results | default([])
+          | selectattr('stat.exists', 'defined')
+          | selectattr('stat.exists') | list | length == 2)
+
+- name: Record the element checksum of the published discovery image
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.copy:
+    dest: "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
+    content: "{{ hw_discovery_build_state.results[2].stat.checksum }}\n"
+    mode: "0644"
+  become: true
+  when:
+    - hw_discovery_rebuild_needed | bool
+    - not (ansible_check_mode | bool)
 
 # FIXED: Automatically re-renders and updates your active iPXE boot menu configuration immediately
 - name: Automatically deploy/refresh iPXE boot menu to match new image paths

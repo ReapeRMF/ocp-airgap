@@ -20,7 +20,18 @@ collector_token_path: /etc/hw-collector/auth_token
 collector_enroll_token_path: /etc/hw-collector/enroll_token
 collector_max_body_bytes: 1048576
 collector_overwrite_nextboot: false
-# setup_bastion fails when firewalld is inactive unless this is true.
+# Optional component. When true, each stored report also gets a schema 1.0
+# copy in <collector_data_dir>/normalized/<primary_id>.json. Legacy reports
+# are normalized first. A report that fails validation, or uses an
+# unsupported major version, gets <primary_id>.errors.json there instead and
+# a warning in the collector log. The raw report and the POST response never
+# change. When false, the collector behaves exactly as before.
+collector_schema_validation: false
+# Skip the firewalld check and the rule that limits the collector port to
+# pxe_subnet. It matters when firewalld is inactive: with false (default)
+# the role then fails closed, and with true it continues without a firewalld
+# rule. When true, the rule is skipped even if firewalld is active. Leave
+# false unless another firewall already restricts the port.
 collector_skip_firewalld: false
 
 # Required inputs with no default, set them in inventory:

@@ -118,6 +118,31 @@
   tags:
     - hw_collector
 
+# Optional schema 1.0 helpers. collector_app.py loads report_normalizer.py
+# from its own directory only when collector_schema_validation is true.
+- name: Deploy the report normalizer
+  ansible.builtin.copy:
+    src: report_normalizer.py
+    dest: "{{ collector_dir }}/report_normalizer.py"
+    owner: "{{ collector_user }}"
+    group: "{{ collector_group }}"
+    mode: "0644"
+  notify: Restart hw_collector
+  tags:
+    - hw_collector
+
+- name: Deploy the hardware report schema and its validator
+  ansible.builtin.copy:
+    src: schemas/
+    dest: "{{ collector_dir }}/schemas/"
+    owner: "{{ collector_user }}"
+    group: "{{ collector_group }}"
+    mode: "0644"
+    directory_mode: "0755"
+  notify: Restart hw_collector
+  tags:
+    - hw_collector
+
 - name: Deploy systemd service for the collector
   ansible.builtin.template:
     src: hw_collector.service.j2
