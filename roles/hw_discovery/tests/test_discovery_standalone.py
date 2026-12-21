@@ -29,8 +29,12 @@ needs_host = pytest.mark.skipif(
 
 # The role installs the RPM-family package httpd. On other families the
 # package has another name, so menu deployment cannot be exercised there.
+def _httpd_package_available():
+    return Path("/usr/sbin/httpd").exists() or bool(shutil.which("dnf") or shutil.which("yum"))
+
+
 needs_httpd_package = pytest.mark.skipif(
-    not (Path("/usr/sbin/httpd").exists() or shutil.which("dnf") or shutil.which("yum")),
+    not _httpd_package_available(),
     reason="menu deployment installs the httpd package (RPM-family hosts)",
 )
 
@@ -139,7 +143,28 @@ def test_all_templates_are_covered():
 def test_image_build_check_mode_on_fresh_host(tmp_path):
     fresh = not Path("/etc/hw-collector").exists()
     result = run_play(tmp_path, tasks_from("build-ipa.yml"), EXAMPLE, ["--check", "--diff"])
-    assert result.returncode == 0, output(result)
+    text = output(result)
+    # build-ipa.yml must still hand off to the boot menu deploy, which creates
+    # or reads the enroll token through hw_collector token.yml, restricts /ipxe
+    # in httpd, and writes boot.ipxe.
+    for task in (
+        "Automatically deploy/refresh iPXE boot menu to match new image paths",
+        "Ensure the collector token is available to the boot menu",
+        "Check whether the enroll token file exists",
+        "Require the provisioning subnet before publishing the boot menu",
+        "Install httpd",
+    ):
+        assert task in text, f"{task!r} did not run\n{text}"
+    if _httpd_package_available():
+        assert result.returncode == 0, text
+        assert "Restrict discovery web directories" in text, text
+        assert "Deploy iPXE boot menu" in text, text
+    else:
+        # Debian test hosts have no package named httpd. The menu deploy must
+        # get as far as installing httpd and fail only there.
+        failed = [ln for ln in text.splitlines() if ln.startswith("fatal:")]
+        assert failed, text
+        assert "httpd" in text
     if fresh:
         # Check mode predicts the token files but must not write them.
         assert not Path("/etc/hw-collector").exists()

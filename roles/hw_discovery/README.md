@@ -103,6 +103,8 @@ ansible-playbook -i inventory discovery.yml -e build_ipa_image=true -e ipa_outpu
 
 The image build always rebuilds: it deletes the previous build artifacts first, so a build run reports changes every time. Deploying the boot menu is idempotent.
 
+Tags: ```hw_discovery``` (every task), ```hw_discovery_image``` (image build), ```hw_discovery_menu``` (boot menu deploy, including the deploy that follows the image build), and ```hw_discovery_inband``` (in-band probing). For example, ```--tags hw_discovery_menu``` deploys only the boot menu.
+
 ## Check mode
 
 ```--check``` works on a fresh host. The build command is skipped, so the copy of the kernel and initramfs is skipped when those files do not exist yet. When the token files do not exist yet, the role uses placeholder tokens for the rest of the check-mode run and never writes them.

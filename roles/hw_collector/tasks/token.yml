@@ -94,19 +94,20 @@
   ansible.builtin.stat:
     path: "{{ collector_enroll_token_path }}"
   register: hw_collector_enroll_file
+  when: ansible_check_mode | bool
 
 - name: Load the collector enroll token for the boot menu
   ansible.builtin.slurp:
     src: "{{ collector_enroll_token_path }}"
   register: hw_collector_enroll_slurp
   no_log: true
-  when: hw_collector_enroll_file.stat.exists | default(false)
+  when: not (ansible_check_mode | bool) or (hw_collector_enroll_file.stat.exists | default(false))
 
 - name: Publish the enroll token fact
   ansible.builtin.set_fact:
     hw_collector_enroll_token: "{{ hw_collector_enroll_slurp.content | b64decode | trim }}"
   no_log: true
-  when: hw_collector_enroll_file.stat.exists | default(false)
+  when: not (ansible_check_mode | bool) or (hw_collector_enroll_file.stat.exists | default(false))
 
 - name: Use a placeholder enroll token for the rest of this check-mode run
   ansible.builtin.set_fact:
@@ -115,13 +116,3 @@
   when:
     - ansible_check_mode | bool
     - not (hw_collector_enroll_file.stat.exists | default(false))
-
-- name: Require the enroll token file outside check mode
-  ansible.builtin.assert:
-    that:
-      - hw_collector_enroll_file.stat.exists | default(false)
-    fail_msg: >-
-      The enroll token was not written to {{ collector_enroll_token_path }}.
-      Check that the directory is writable and owned by root:{{ collector_group }},
-      then rerun.
-  when: not (ansible_check_mode | bool)
