@@ -1,59 +1,188 @@
-# Bare-Metal Hardware Discovery & Telemetry Pipeline (Air-Gapped)
+# Bare-Metal Hardware Discovery & Telemetry (Air-Gapped)
 
-This repository automates the deployment of a stateless, lightweight hardware discovery infrastructure on an air-gapped bastion host. It compiles a custom **CentOS Stream 9 Ironic Python Agent (IPA)** RAMdisk, serves it over PXE/iPXE, collects hardware telemetry, and automatically configures target nodes for next-stage operating system installations.
+This repository automates a small, stateless hardware discovery setup for bare-metal servers. It builds a CentOS Stream 9 Ironic Python Agent (IPA) discovery image, serves it over PXE/iPXE from a bastion, and runs a token-protected Gunicorn/Flask collector that stores each server's hardware report and writes a per-server next-boot iPXE script. Use it on its own (standalone mode) or take only the reusable roles into a larger air-gapped builder pipeline (integrated mode). This repository does not configure DHCP or TFTP; a DHCP service on the bastion is managed outside these playbooks.
 
-## Core Architecture
+## Contents
 
-1. **PXE/iPXE Boot:** Bare-metal target machines boot via DHCP/TFTP and retrieve an iPXE boot menu.
-2. **Stateless RAMdisk:** The target boots the custom-compiled CentOS Stream 9 IPA image (`/discovery/vmlinuz` and `initrd.img`).
-3. **Telemetry Gathering:** At boot, `hw-discovery.sh` executes local probes (CPU microcode, UEFI boot sequence, detailed disk/NIC telemetry).
-4. **Data Ingestion:** The telemetry is POSTed to the multi-worker Gunicorn/Flask receiver on the Bastion.
-5. **Next-Boot Stage:** The receiver dumps the hardware profile to `/var/lib/hardware-inventory/` and automatically writes the next boot payload (e.g., OpenShift) in `/var/lib/pxe-nextboot/`.
+- [Two ways to use this repository](#two-ways-to-use-this-repository)
+- [Repository layout](#repository-layout)
+- [Quick start (standalone)](#quick-start-standalone)
+- [Variables and inventory overview](#variables-and-inventory-overview)
+- [Optional-component matrix](#optional-component-matrix)
+- [Examples](#examples)
+- [How discovery flows](#how-discovery-flows)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security) and [CI](#ci)
+- Operations details: [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md)
 
----
+## Two ways to use this repository
 
-## Lifecycle Playbooks
+| Mode | When | What you run from this repository |
+| --- | --- | --- |
+| **Standalone** | You use `ocp-airgap` by itself to prepare, stage, and run the discovery bastion. | `playbooks/seed_airgap_bundle.yml`, `playbooks/deploy_airgap_bastion.yml`, `playbooks/setup_bastion.yml`, `playbooks/build_and_deploy_discovery_image.yml`, plus `playbooks/hw_process_discovered.yml` to view reports. |
+| **Integrated pipeline** (for example an external air-gapped builder pipeline such as `build-the-builder`) | Another pipeline already seeds the online bundle, stages the bastion, and compiles the IPA discovery image. | Only the reusable roles `roles/hw_collector` and `roles/hw_discovery`, called from the pipeline's own playbooks. The three standalone-only playbooks below are **superseded** in this mode. |
 
-### Step 1: Seeding (Online Workstation)
-Run the seeding playbook on an internet-connected workstation to pre-cache all required system packages, Python wheels, and Ansible collections:
-```bash
-ansible-playbook playbooks/seed_airgap_bundle.yml
+### Standalone-only playbooks
+
+These playbooks are for standalone mode. When an external builder pipeline handles the same job, they are **standalone-only / superseded**; do not run them alongside the pipeline, because both would write the same bastion paths.
+
+| Playbook | Standalone purpose | In integrated mode |
+| --- | --- | --- |
+| `playbooks/seed_airgap_bundle.yml` | On an internet-connected host, downloads RPMs, Python wheels, pinned Ansible collections, iPXE binaries, and pinned RPM signing keys, then writes `airgap_bundle.tar.gz`, its checksum, and the out-of-band `airgap_sha256sums.sha256`. | Superseded when the pipeline does its own online bundle seeding. |
+| `playbooks/deploy_airgap_bastion.yml` | On the offline bastion, verifies the extracted bundle against the out-of-band digest, installs the bundled collections and RPMs, creates `/var/lib/hardware-inventory` and `/var/www/html/ipxe`, and copies the iPXE boot binaries. | Superseded when the pipeline does its own bastion staging. |
+| `playbooks/build_and_deploy_discovery_image.yml` | Builds the CentOS Stream 9 IPA image into `/var/www/html/discovery` and renders the iPXE boot menu through `hw_discovery` `tasks_from: build-ipa.yml`. | Superseded when the pipeline compiles the IPA discovery image itself. |
+
+`playbooks/setup_bastion.yml` applies `hw_discovery` and then `hw_collector`. With defaults, `hw_discovery` does nothing in this play (both `build_ipa_image` and `inband_discovery` are `false`), so the play mainly installs the collector. `playbooks/hw_process_discovered.yml` prints a summary of reports in `/var/lib/hardware-inventory/`.
+
+### Reusable standalone roles
+
+`roles/hw_collector` and `roles/hw_discovery` are the pieces meant to be reused on their own, in either mode:
+
+- **`roles/hw_collector`** installs the collector service (system user, virtualenv, Gunicorn/Flask app, systemd unit, firewalld limit). `tasks_from: token.yml` creates or reads the admin and enroll tokens. Reports go to `collector_data_dir` (`/var/lib/hardware-inventory` in the example inventory), and the collector writes next-boot scripts under `/var/www/html/nextboot/`.
+- **`roles/hw_discovery`** builds the IPA image and deploys the iPXE menu when `build_ipa_image` is `true` or when a play calls `tasks_from: build-ipa.yml`. It can also probe the host it runs on and post the result to the collector when `inband_discovery` is `true`. The menu deploy (`deploy_ipxe_menu.yml`) uses `hw_collector` `tasks_from: token.yml`, so `hw_collector` must be available next to it.
+
+Each role's own inputs are in its `defaults/main.yml` and README.
+
+## Repository layout
+
 ```
-*This generates the `airgap_bundle.tar.gz` archive.*
-
-### Step 2: Deployment (Offline Bastion)
-Copy the tarball to your air-gapped bastion, extract it, and run the offline setup playbooks:
-```bash
-# 1. Install baseline offline system structures
-ansible-playbook playbooks/deploy_airgap_bastion.yml
-
-# 2. Install the collector. This playbook does not configure DHCP or TFTP
-#    and does not build the discovery image.
-ansible-playbook -i environments/dev/hosts playbooks/setup_bastion.yml --ask-become-pass
+ansible.cfg                 # default inventory environments/dev/hosts, roles_path roles
+requirements.yml            # pinned collections: community.general, ansible.posix
+environments/dev/
+  hosts                     # localhost, local connection
+  group_vars/all.yml        # example site values, pinned RPM key fingerprints, iPXE URLs and checksums
+playbooks/                  # lifecycle and helper playbooks (see the table above)
+roles/
+  hw_collector/             # reusable role, with its tests in roles/hw_collector/tests/
+  hw_discovery/             # reusable role, with its tests in roles/hw_discovery/tests/
+docs/                       # security.md, lint-exceptions.md
+OPERATIONS_GUIDE.md         # bastion operations and troubleshooting
 ```
 
-### Step 3: Image Compilation (CentOS Stream 9 IPA)
-Build the lightweight discovery ramdisk image and deploy it directly to the web server directory:
-```bash
-ansible-playbook -i environments/dev/hosts playbooks/build_and_deploy_discovery_image.yml --ask-become-pass
+Variables live in role `defaults/` or in the inventory (`environments/<env>/group_vars/`), and tests live under `roles/<role>/tests/`.
+
+## Quick start (standalone)
+
+You need two machines: an **online host** with internet access (steps 1-3) and the **air-gapped bastion** (steps 4-6). Both need Ansible (`ansible-core` 2.16 or newer, matching the pinned collections) and a checkout of this repository. Run every command from the repository root.
+
+1. Install the pinned collections:
+   ```bash
+   ansible-galaxy collection install -r requirements.yml
+   ```
+2. Edit `environments/dev/group_vars/all.yml` for your network: `bastion_ip`, `pxe_subnet`, and the pinned RPM key fingerprints and iPXE checksums if yours differ. The committed values are lab examples.
+3. On an internet-connected host, seed the bundle:
+   ```bash
+   ansible-playbook playbooks/seed_airgap_bundle.yml -e seed_staging_dir="$HOME/airgap_shipment"
+   ```
+   This writes `airgap_bundle.tar.gz`, `airgap_bundle.tar.gz.sha256`, and `airgap_sha256sums.sha256` in the repository root. Carry the digest in `airgap_sha256sums.sha256` separately from the tarball.
+4. Copy the tarball, its checksum, the digest, and this repository to the air-gapped bastion. Check the tarball, extract it to `~/ansible/airgap_payload` (the path `deploy_airgap_bastion.yml` reads), and deploy:
+   ```bash
+   sha256sum -c airgap_bundle.tar.gz.sha256
+   mkdir -p ~/ansible/airgap_payload && tar -xzf airgap_bundle.tar.gz -C ~/ansible/airgap_payload
+   ansible-playbook playbooks/deploy_airgap_bastion.yml --ask-become-pass \
+     -e airgap_sha256sums_digest=<hex-from-airgap_sha256sums.sha256>
+   ```
+5. Install the collector, then build the discovery image:
+   ```bash
+   ansible-playbook -i environments/dev/hosts playbooks/setup_bastion.yml --ask-become-pass
+   ansible-playbook -i environments/dev/hosts playbooks/build_and_deploy_discovery_image.yml --ask-become-pass
+   ```
+6. Point your PXE/DHCP service (managed outside this repository) at the iPXE binaries in `/var/www/html/ipxe/`, and boot a server on the provisioning network.
+
+## Variables and inventory overview
+
+`ansible.cfg` sets `inventory = environments/dev/hosts`, so `environments/dev/group_vars/all.yml` loads even without `-i`. Another environment needs its own `group_vars/all.yml` with the pinned values. Any value can be overridden with `-e`.
+
+| Variable | Where set | Example / default | Description |
+| --- | --- | --- | --- |
+| `bastion_ip` | inventory | lab example | Address that discovery clients use to reach the collector and web server. |
+| `pxe_subnet` | inventory | lab example | Limits the collector firewalld rule and the httpd `/ipxe` location. Required before the boot menu is written. |
+| `pxe_dhcp_range` | inventory | lab example | Record of the lab DHCP range. Not applied to any DHCP daemon. |
+| `pxe_http_root` | inventory, role default | `/var/www/html` | Web root for discovery assets. |
+| `collector_port` | inventory, role defaults | `5000` | TCP port of the collector. |
+| `collector_dir`, `collector_data_dir` | inventory, role defaults | `/opt/hw-collector`, `/var/lib/hardware-inventory` | Collector code and report directories. |
+| `offline_artifacts_dir` | inventory, role default | `/opt/offline-artifacts-x86_64` | Extracted offline artifacts location. |
+| `offline_wheel_dir` | `hw_collector` default | `/opt/offline-artifacts/wheels` | If present, the collector virtualenv installs from these wheels instead of PyPI. |
+| `rpm_gpg_key_fingerprints` | inventory | CentOS official signing key | Primary fingerprints of RPM keys that may be bundled and imported. |
+| `ipxe_pxe_url`, `ipxe_efi_url`, `ipxe_pxe_checksum`, `ipxe_efi_checksum` | inventory | pinned boot.ipxe.org builds | iPXE binaries fetched by the seed playbook, verified by SHA256. |
+| `airgap_disable_gpg_check` | inventory | `false` | Skip RPM signature checks on deploy only when the pinned keys cannot be imported. |
+| `airgap_sha256sums_digest` | `-e` at deploy | none (required) | Out-of-band SHA256 of `SHA256SUMS`, from `airgap_sha256sums.sha256`. |
+| `seed_staging_dir` | `-e` at seed | play default | Where the seed playbook builds the bundle. |
+| `build_ipa_image` | `hw_discovery` default | `false` | Build the IPA image when the role runs normally. |
+| `inband_discovery` | `hw_discovery` default | `false` | Probe the host the role runs on and post the result to the collector. |
+| `collector_skip_firewalld` | `hw_collector` default | `false` | Allow collector setup when firewalld is inactive. |
+
+Full per-role lists are in `roles/hw_collector/defaults/main.yml` and `roles/hw_discovery/defaults/main.yml`. Security-related settings are described in [`docs/security.md`](docs/security.md).
+
+## Optional-component matrix
+
+| Component | Switch | Default | When off |
+| --- | --- | --- | --- |
+| IPA discovery image build inside `hw_discovery` | `build_ipa_image` | `false` | No image is built. `build_and_deploy_discovery_image.yml` builds it directly, or an external pipeline supplies its own image. |
+| In-band live probing | `inband_discovery` | `false` | The host running the role is not probed. |
+| Online bundle seeding and offline bastion staging | run the seed and deploy playbooks | standalone only | An external pipeline provides packages, collections, and iPXE binaries instead. |
+| Collector firewalld limit | `collector_skip_firewalld` | `false` | The limit is still applied whenever firewalld is active. The flag only matters when firewalld is inactive: setup then fails unless the flag is `true`, in which case the collector port is not limited to `pxe_subnet`. |
+| RPM signature checks | `airgap_disable_gpg_check` | `false` | RPMs install without signature checks. Use only when the pinned keys cannot be imported. |
+| iPXE checksum verification | `allow_unverified_ipxe` | unset (`false`) | Rolling iPXE binaries are accepted without a checksum. |
+
+## Examples
+
+Run one reusable role on its own from another playbook, with the roles directory on `roles_path`:
+
+```yaml
+- name: Install the hardware collector
+  hosts: bastion
+  become: true
+  roles:
+    - role: hw_collector
+      vars:
+        collector_port: 5000
 ```
 
----
+Build only the discovery image and boot menu:
 
-## Administrative Utilities
+```yaml
+- name: Build the discovery image
+  hosts: bastion
+  tasks:
+    - name: Build the IPA image and deploy the iPXE menu
+      ansible.builtin.include_role:
+        name: hw_discovery
+        tasks_from: build-ipa.yml
+```
 
-### View Discovered Hardware Profiles
-Captured nodes register under `/var/lib/hardware-inventory/<PRIMARY_ID>.json` with deep metrics, including UEFI NVRAM variables and CPU microcode. You can view a fast terminal summary of discovered systems by running:
+View discovered servers:
+
 ```bash
 ansible-playbook -i environments/dev/hosts playbooks/hw_process_discovered.yml
 ```
 
----
+## How discovery flows
+
+1. A bare-metal server boots by PXE and loads the iPXE boot menu.
+2. It boots the IPA image (`/var/www/html/discovery/vmlinuz` and `initrd.img`), which gathers hardware details.
+3. The image POSTs the report to the collector on the bastion.
+4. The collector stores `/var/lib/hardware-inventory/<PRIMARY_ID>.json` and writes `/var/www/html/nextboot/<PRIMARY_ID>.ipxe`.
+5. On the next PXE boot, the server can chain to its next-boot script, which loads the OpenShift installer files served from the bastion's `/openshift/` directory, depending on how your PXE/DHCP service is configured.
+
+## Troubleshooting
+
+| Symptom | Likely cause | What to do |
+| --- | --- | --- |
+| Seed fails: `ipxe_pxe_checksum and ipxe_efi_checksum are required` or `rpm_gpg_key_fingerprints is empty` | The inventory in use does not define the pinned values. | Use `environments/dev/hosts` or copy those values into your environment's `group_vars/all.yml`. |
+| Seed fails on an iPXE checksum | boot.ipxe.org published a new build. | Verify the new file, then update the checksum in the inventory. |
+| Deploy fails: `Pass -e airgap_sha256sums_digest=...` | The out-of-band digest was not passed. | Pass the hex from `airgap_sha256sums.sha256` carried from the online host. |
+| Deploy fails: staging folder missing | The bundle was not extracted to `~/ansible/airgap_payload`. | Extract it there. |
+| Collector setup fails because firewalld is inactive | The firewalld limit cannot be applied. | Start firewalld, or pass `-e collector_skip_firewalld=true` if you accept an unrestricted port. |
+| Discovery gets HTTP 409 | That ID was already enrolled. | See [`docs/security.md`](docs/security.md). |
+| PXE client shows `Exec format error` | The boot menu does not start with `#!ipxe`. | See [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md). |
+
+More bastion operations and diagnostics are in [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md).
 
 ## Security
 
-Collector authentication, RPM signature checks, and pinned iPXE checksums are described in `docs/security.md`.
+Collector authentication, RPM signature checks, and pinned iPXE checksums are described in [`docs/security.md`](docs/security.md).
 
 ## CI
 
-Pull requests run yamllint, `ansible-lint --profile production`, playbook syntax-check, shellcheck, and gitleaks. Skipped rules and settings that still need an owner decision are listed in `docs/lint-exceptions.md`. Install collections with `ansible-galaxy collection install -r requirements.yml` before lint or a syntax-check.
+Pull requests run yamllint, `ansible-lint --profile production`, playbook syntax-check, shellcheck, and gitleaks. Skipped rules and settings that still need an owner decision are listed in [`docs/lint-exceptions.md`](docs/lint-exceptions.md). Install collections with `ansible-galaxy collection install -r requirements.yml` before lint or a syntax-check.
