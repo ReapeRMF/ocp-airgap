@@ -107,6 +107,9 @@ jobs:
             ansible-playbook --syntax-check "${playbook}"
           done
 
+      - name: Run the bundle allow-list test
+        run: ansible-playbook tests/bundle_allowlist.yml
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
@@ -134,6 +137,27 @@ jobs:
             exit 0
           fi
           shellcheck "${scripts[@]}"
+
+  collector-tests:
+    name: collector tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: pip install -r requirements-test.txt
+
+      - name: Run collector security tests
+        run: pytest roles/hw_collector/tests/test_collector_security.py tests/test_primary_fpr.py
 
   gitleaks:
     name: gitleaks

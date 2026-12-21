@@ -72,11 +72,43 @@
       failed_when: false
       check_mode: false
 
+    - name: Use the admin token passed into the play
+      ansible.builtin.set_fact:
+        hw_discovery_collector_token: "{{ collector_auth_token }}"
+      when: collector_auth_token | default('') | length > 0
+      no_log: true
+
+    # A fresh host has no token file until this runs. Skip it when the
+    # token was passed in, so we do not read the file as the wrong user.
+    - name: Ensure collector tokens exist before in-band collection
+      ansible.builtin.include_role:
+        name: hw_collector
+        tasks_from: token.yml
+        apply:
+          become: true
+      when: collector_auth_token | default('') | length == 0
+
+    - name: Read the admin token from the bastion
+      ansible.builtin.slurp:
+        src: "{{ collector_token_path | default('/etc/hw-collector/auth_token') }}"
+      register: hw_discovery_token_slurp
+      become: true
+      no_log: true
+      when: collector_auth_token | default('') | length == 0
+
+    - name: Publish the admin token read from disk
+      ansible.builtin.set_fact:
+        hw_discovery_collector_token: "{{ hw_discovery_token_slurp.content | b64decode | trim }}"
+      no_log: true
+      when: collector_auth_token | default('') | length == 0
+
     # --- FLUSH THE COMPLETE SYNCHRONIZED METRIC DATA PACKET TO BACKEND ---
     - name: Stream complete unified hardware inventory report packet to permanent storage
       ansible.builtin.uri:
         url: "http://{{ bastion_ip | default('192.168.50.10') }}:{{ collector_port | default('5000') }}/api/inventory"
         method: POST
+        headers:
+          Authorization: "Bearer {{ hw_discovery_collector_token }}"
         body_format: json
         body:
           primary_id: "{{ ansible_facts['product_serial'] | default(ansible_facts['product_uuid']) | default('UNKNOWN') }}"
@@ -97,3 +129,4 @@
           discovery_method: "{{ 'In-Band IPMI' if hw_discovery_local_bmc_ip is not none else 'Standard OS Probing' }}"
         status_code: 200
       changed_when: true
+      no_log: true

@@ -47,29 +47,13 @@ These were not "fixed" by flipping a default. Each one needs an owner decision.
 
 `environments/dev/all.yml` was not loaded by Ansible and has been deleted. The loaded file is `environments/dev/group_vars/all.yml` (`192.168.1.0/24`, bastion `192.168.1.185`).
 
-No task ever rendered `dhcpd.conf.j2` or `dnsmasq.conf.j2`, so this repository does not serve DHCP. Those templates, the unused pxelinux template, and the dnsmasq/dhcpd handlers were removed rather than inventing a DHCP service. `pxe_subnet` and `pxe_dhcp_range` remain in group_vars as the lab network record. `local_artifacts_dir` was renamed to `offline_artifacts_dir`, which is the name the role reads. The path is still `/opt/offline-artifacts-x86_64`.
+No task ever rendered `dhcpd.conf.j2` or `dnsmasq.conf.j2`, so this repository does not serve DHCP. Those templates, the pxelinux template, and the dnsmasq/dhcpd handlers were removed. `pxe_subnet` is used: the collector firewalld rule allows `collector_port`/tcp only from that subnet, and the httpd `/ipxe` location uses the same limit. `pxe_dhcp_range` remains the lab network record and is not applied to a DHCP daemon. `local_artifacts_dir` was renamed to `offline_artifacts_dir`. The path is still `/opt/offline-artifacts-x86_64`.
 
-`playbooks/build_and_deploy_discovery_image.yml` still sets `bastion_ip` to the host address or `192.168.50.10` for that play only.
+`playbooks/build_and_deploy_discovery_image.yml` does not set `bastion_ip`. The image and the collector use the inventory value.
 
-### GPG verification is still disabled for air-gap RPMs
+### GPG verification and iPXE checksums
 
-`playbooks/deploy_airgap_bastion.yml` installs local RPMs with `disable_gpg_check: "{{ airgap_disable_gpg_check | default(true) | bool }}"`. The value lives in `environments/dev/group_vars/all.yml` (still `true`), so inventory can override it. A play var cannot, because play vars outrank group_vars. Turn it off only after the bastion has the keys that signed the packages downloaded on the online host:
-
-```bash
-ansible-playbook playbooks/deploy_airgap_bastion.yml -e airgap_disable_gpg_check=false
-```
-
-### iPXE downloads have no checksum until one is supplied
-
-`https://boot.ipxe.org/ipxe.pxe` and `https://boot.ipxe.org/x86_64-efi/snponly.efi` are rolling URLs. No checksum is committed, because a stale hash would fail the next seed. `get_url` accepts one when the owner pins a build:
-
-```bash
-ansible-playbook playbooks/seed_airgap_bundle.yml \
-  -e ipxe_pxe_checksum='sha256:<hex>' \
-  -e ipxe_efi_checksum='sha256:<hex>'
-```
-
-The seed playbook is the only seeding entrypoint.
+`airgap_disable_gpg_check` defaults to `false`. The seed playbook ships only RPM signing keys whose fingerprints are listed in `vars/rpm_gpg_keys.yml`. Before installing collections, deploy checks `SHA256SUMS` against `airgap_sha256sums_digest`, which is passed in and is not inside the bundle. iPXE downloads require the checksums in `vars/ipxe_checksums.yml` unless `-e allow_unverified_ipxe=true`. Details are in `docs/security.md`.
 
 ### Hardcoded path, not a credential
 
@@ -77,17 +61,17 @@ The seed playbook is the only seeding entrypoint.
 
 `ansible.cfg` sets `host_key_checking = False`. `environments/dev/hosts` sets `ansible_connection=local` for localhost, and the bogus `ENV=environments/dev` host line is gone.
 
-### Collector API has no authentication
+### Collector authentication
 
-`roles/hw_collector/templates/hw_collector_app.py.j2` accepts unauthenticated POSTs on `0.0.0.0:{{ collector_port }}` and uses `primary_id` in a file path. Adding auth or path sanitizing would change the discovery protocol. Not done here.
+The collector requires a bearer token, rejects path traversal in `primary_id`, binds to `bastion_ip`, and limits the port with firewalld. See `docs/security.md`.
 
 ### IPA image build
 
 `build_ipa_image` defaults to false, so `setup_bastion.yml` does not rebuild the image. It also does not fall through into in-band probing; that runs only when `inband_discovery` is true. The image playbook calls `build-ipa.yml` directly. That task still deletes `~/.cache/ipa-build/ipa-hw-discovery*` before every build.
 
-### Missing iPXE binaries do not fail the deploy
+### Missing iPXE binaries fail the deploy
 
-`deploy_airgap_bastion.yml` copies `ipxe.pxe` and `ipxe.efi` with `failed_when: false`. A missing file still ends the play as success. Change that only if every air-gap bundle is known to contain both binaries.
+`deploy_airgap_bastion.yml` stats `ipxe.pxe` and `ipxe.efi` and asserts that both exist before copying them.
 
 ### Discovery script
 
