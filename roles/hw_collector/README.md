@@ -64,7 +64,7 @@ After ```token.yml```, the fact ```hw_collector_enroll_token``` holds the enroll
 | --- | --- | --- | --- |
 | ```bastion_ip``` | none | yes | Address the collector binds to and clients use to reach it. |
 | ```pxe_subnet``` | none | yes, unless ```collector_skip_firewalld``` is true | Provisioning subnet (CIDR) allowed to reach ```collector_port```. |
-| ```collector_skip_firewalld``` | ```false``` | no | Continue when firewalld is inactive. The port is then not limited to ```pxe_subnet```. |
+| ```collector_skip_firewalld``` | ```false``` | no | Skip the firewalld check and the rule that limits the collector port to ```pxe_subnet```. It matters when firewalld is inactive: with ```false``` the role then fails closed, with ```true``` it continues without a firewalld rule. When ```true```, the rule is skipped even if firewalld is active, so use it only when another firewall already restricts the port. |
 | ```collector_user``` | ```hwcollector``` | no | System user that runs the collector. |
 | ```collector_group``` | ```hwcollector``` | no | System group that runs the collector and can read the token files. |
 | ```collector_dir``` | ```/opt/hw-collector``` | no | Directory that holds the collector application. |
@@ -79,6 +79,7 @@ After ```token.yml```, the fact ```hw_collector_enroll_token``` holds the enroll
 | ```collector_enroll_token``` | unset | no | Enroll token to install. Secret. Same behavior as the admin token. |
 | ```collector_max_body_bytes``` | ```1048576``` | no | Largest report body accepted, in bytes. |
 | ```collector_overwrite_nextboot``` | ```false``` | no | Let a new report replace an existing next-boot script. |
+| ```collector_schema_validation``` | ```false``` | no | Optional. Also store a schema 1.0 copy of each report under ```collector_data_dir/normalized/```. See Hardware report schema 1.0. |
 
 Ansible checks these inputs against ```meta/argument_specs.yml``` when the role runs through ```roles:``` or ```include_role``` without ```tasks_from```.
 
@@ -120,6 +121,16 @@ ansible-playbook roles/hw_collector/tests/bundle_allowlist.yml
 ```test_collector_standalone.py``` checks argument validation, standalone runs, ```--check``` mode, the firewalld flag, template rendering, and a second run with no changes. It needs root and systemd, and skips otherwise.
 
 ```bundle_allowlist.yml``` and ```test_primary_fpr.py``` live here but test the seed and deploy playbooks, not ```hw_collector```. ```test_collector_security.py``` tests the collector application in ```files/collector_app.py```.
+
+
+## Hardware report schema 1.0
+
+```files/schemas/hardware-report-1.0.schema.json``` is the canonical, versioned JSON schema for hardware discovery reports (JSON Schema draft 2020-12). Its SHA256 is recorded in the sibling ```.sha256``` file, so vendored copies in other repositories can be checked against it.
+
+- ```files/schemas/validate_report.py``` validates a report. It uses only the standard library, and uses the ```jsonschema``` package when that is installed. Run ```python3 roles/hw_collector/files/schemas/validate_report.py report.json```.
+- ```files/report_normalizer.py``` converts legacy reports (no ```schema_version```, such as the IPA image report with ```disks_detailed``` and ```nics_detailed```, or the in-band probe report) into schema 1.0. Dash-form MACs become lowercase colon-form MACs, and the legacy keys are kept alongside the new ones.
+
+Optional component: set ```collector_schema_validation: true``` to have the collector write a schema 1.0 copy of every stored report to ```<collector_data_dir>/normalized/<primary_id>.json```. A report that fails validation, or that uses an unsupported major version such as ```2.0```, gets ```<primary_id>.errors.json``` there instead, plus a warning in the collector log. A later 1.x minor version, such as ```1.1```, is accepted. The raw report in ```<collector_data_dir>/<primary_id>.json``` and the POST response never change, and validation never rejects a report. With the default ```false```, the collector stores reports exactly as before.
 
 ## Troubleshooting
 

@@ -6,6 +6,8 @@ file can be copied as-is and tested without Ansible templating.
 """
 import errno
 import hmac
+import importlib.util
+import logging
 import json
 import os
 import re
@@ -14,6 +16,32 @@ import tempfile
 from flask import Flask, jsonify, request
 
 PRIMARY_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
+
+LOG = logging.getLogger(__name__)
+
+# Directory under the inventory directory that holds schema 1.0 copies of
+# reports and, for reports that fail validation, their errors. The raw report
+# stays in <primary_id>.json exactly as before.
+NORMALIZED_DIRNAME = "normalized"
+
+
+def _load_normalizer():
+    """Import the sibling report_normalizer module, or return None.
+
+    Schema handling is optional. If the helper files are missing, the
+    collector keeps working exactly as before and logs one warning.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_normalizer.py")
+    if not os.path.isfile(path):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("hw_collector_report_normalizer", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+    except Exception as exc:  # never let an optional feature stop the collector
+        LOG.warning("schema normalization unavailable: %s", exc)
+        return None
 
 
 class RecordExists(Exception):
@@ -136,6 +164,7 @@ def create_app(
     max_body_bytes=1048576,
     overwrite_nextboot=False,
     enroll_token="",
+    schema_validation=False,
 ):
     """Build the Flask app.
 
@@ -146,6 +175,39 @@ def create_app(
         raise ValueError("collector token is empty")
     token = token.strip()
     enroll_token = (enroll_token or "").strip()
+    normalizer = _load_normalizer() if schema_validation else None
+    if schema_validation and normalizer is None:
+        LOG.warning("collector_schema_validation is on, but report_normalizer.py is missing; reports are stored unchanged")
+
+    def record_schema_copy(primary_id, data):
+        """Store a schema 1.0 copy of a stored report. Never raises.
+
+        The raw report and the HTTP response are not changed. A report that
+        fails validation, or uses an unsupported major version, gets an
+        errors file instead of a normalized copy.
+        """
+        if normalizer is None:
+            return
+        try:
+            normalized_dir = os.path.join(inventory_dir, NORMALIZED_DIRNAME)
+            normalized_path = contained_output_path(normalized_dir, primary_id, ".json")
+            errors_path = contained_output_path(normalized_dir, primary_id, ".errors.json")
+            normalized, errors, kind = normalizer.process(data)
+            if normalized is not None:
+                atomic_write(normalized_path, json.dumps(normalized, indent=2) + "\n", mode=0o640)
+                if os.path.exists(errors_path):
+                    os.unlink(errors_path)
+                return
+            if os.path.exists(normalized_path):
+                os.unlink(normalized_path)
+            atomic_write(
+                errors_path,
+                json.dumps({"primary_id": primary_id, "kind": kind, "errors": errors}, indent=2) + "\n",
+                mode=0o640,
+            )
+            LOG.warning("report %s did not validate against schema 1.0 (%s): %s", primary_id, kind, "; ".join(errors))
+        except Exception as exc:
+            LOG.warning("could not write the schema 1.0 copy of report %s: %s", primary_id, exc)
     if enroll_token and enroll_token == token:
         raise ValueError("enroll token must differ from the admin token")
     app = Flask(__name__)
@@ -191,6 +253,7 @@ def create_app(
                         pass
                 return jsonify({"status": "error", "message": "record exists"}), 409
             nextboot_state = "written"
+            record_schema_copy(primary_id, data)
         else:
             atomic_write(inventory_path, payload, mode=0o640)
             if os.path.exists(nextboot_path) and not overwrite_nextboot:
@@ -198,6 +261,7 @@ def create_app(
             else:
                 atomic_write(nextboot_path, script)
                 nextboot_state = "written"
+            record_schema_copy(primary_id, data)
         return (
             jsonify(
                 {
@@ -220,6 +284,7 @@ def app_from_env():
     with open(os.environ["COLLECTOR_ENROLL_TOKEN_FILE"], encoding="utf-8") as handle:
         enroll_token = handle.read()
     overwrite = os.environ.get("COLLECTOR_OVERWRITE_NEXTBOOT", "false").lower() == "true"
+    schema_validation = os.environ.get("COLLECTOR_SCHEMA_VALIDATION", "false").lower() == "true"
     return create_app(
         inventory_dir=os.environ["COLLECTOR_INVENTORY_DIR"],
         nextboot_dir=os.environ["COLLECTOR_NEXTBOOT_DIR"],
@@ -228,6 +293,7 @@ def app_from_env():
         max_body_bytes=os.environ.get("COLLECTOR_MAX_BODY_BYTES", "1048576"),
         overwrite_nextboot=overwrite,
         enroll_token=enroll_token,
+        schema_validation=schema_validation,
     )
 
 

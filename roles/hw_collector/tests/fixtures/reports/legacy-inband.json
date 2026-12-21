@@ -1,0 +1,14 @@
+{
+  "primary_id": "XYZ9876",
+  "serial_number": "XYZ9876",
+  "manufacturer": "Example Vendor",
+  "cpu_count": "8",
+  "ram_total_mb": "16384",
+  "os_architecture": "x86_64",
+  "boot_sequence": "unknown",
+  "active_boot_target": "unknown",
+  "cpu_microcode": "0x123",
+  "management_ip": "192.0.2.61",
+  "management_mac": "52:54:00:AA:BB:CC",
+  "discovery_method": "In-Band IPMI"
+}

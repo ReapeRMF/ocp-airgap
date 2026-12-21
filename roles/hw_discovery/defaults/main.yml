@@ -5,7 +5,6 @@
 pxe_http_root: /var/www/html
 ipa_output_dir: "{{ pxe_http_root }}/discovery"
 collector_port: 5000
-collector_dir: /var/lib/hardware-inventory
 # Address clients use to reach this bastion. Defaults to this host's primary
 # IPv4 address. The fallback is a TEST-NET example address (RFC 5737), used
 # only when no address is detected and none is set in inventory.
@@ -19,12 +18,20 @@ build_ipa_image: false
 # setup_bastion does not probe the bastion unless this is true.
 inband_discovery: false
 
-# Where the prepared offline artifacts live after extraction
-offline_artifacts_dir: /opt/offline-artifacts-x86_64
-
 # Admin token file read by in-band probing when collector_auth_token is unset.
 collector_token_path: /etc/hw-collector/auth_token
 
 # Required when the boot menu is deployed (build_ipa_image true, or a play
 # calls build-ipa.yml). No default:
 #   pxe_subnet   provisioning subnet allowed to download the boot menu
+
+# Working directory for the IPA image build (diskimage-builder element and
+# the built kernel and initramfs before they are published). An explicit path
+# keeps the build independent of the HOME of the user who runs Ansible and of
+# become -H. The build command runs as root, so the directory must be
+# writable by root.
+hw_discovery_build_cache: /var/cache/ipa-build
+# Rebuild the discovery image even when the published kernel and initramfs
+# exist and were built from the same settings. By default the build is
+# skipped in that case, so a second run reports no changes.
+hw_discovery_force_rebuild: false

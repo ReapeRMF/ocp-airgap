@@ -1,0 +1,35 @@
+{
+  "primary_id": "ABC1234",
+  "mac": "52-54-00-12-34-56",
+  "current_ip": "192.0.2.51",
+  "timestamp": "2026-12-21T10:15:30-05:00",
+  "wipe_mode": "none",
+  "chain_mode": "no",
+  "boot_sequence": "0001,0002",
+  "active_boot_target": "0001",
+  "cpu_microcode": "0x2b000603",
+  "system": {
+    "serial": "ABC1234",
+    "product": "Example Server",
+    "version": "1.0",
+    "sku": "SKU-1",
+    "uuid": "4c4c4544-0042-3010-8054-b4c04f4d3132",
+    "chassis_serial": "ABC1234",
+    "baseboard_serial": "To Be Filled By O.E.M.",
+    "boot_mode": "UEFI"
+  },
+  "cpu_count": "16",
+  "memory": "31Gi",
+  "disk_controllers": "",
+  "boot_interface": "eno1",
+  "boot_mac": "52-54-00-12-34-56",
+  "nics_detailed": [
+    {"name": "eno1", "mac": "52-54-00-12-34-56", "speed_mbps": 1000, "state": "up", "driver": "igb", "pci_address": "0000:01:00.0", "is_boot_interface": true},
+    {"name": "eno2", "mac": "52-54-00-12-34-57", "speed_mbps": null, "state": "down", "driver": "igb", "pci_address": "0000:01:00.1", "is_boot_interface": false}
+  ],
+  "lldp_neighbors": {},
+  "disks_detailed": [
+    {"device": "/dev/sda", "by_path": "/dev/disk/by-path/pci-0000:00:1f.2-ata-1", "by_id": "/dev/disk/by-id/ata-EXAMPLE_1", "model": "EXAMPLE SSD", "vendor": "ATA", "serial": "DISK1", "wwn": "0x5000000000000001", "transport": "sata", "size_gib": 447, "rotational": false, "hctl": "0:0:0:0", "sector_size": "4096", "ssd_life_remaining": "97"}
+  ],
+  "source": "hw-discovery-element"
+}

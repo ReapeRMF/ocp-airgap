@@ -1,0 +1,22 @@
+{
+  "primary_id": "btb-node-1",
+  "mac": "52:54:00:de:ad:01",
+  "boot_mac": "52:54:00:de:ad:01",
+  "current_ip": "192.0.2.71",
+  "wipe_mode": "none",
+  "chain_mode": "no",
+  "timestamp": "2026-12-21T15:00:00+00:00",
+  "source": "hw-discovery",
+  "cpu_count": 4,
+  "ram_total_mb": 8192,
+  "system": {"manufacturer": "Example", "product": "VM", "serial": "btb-node-1", "uuid": "11111111-2222-3333-4444-555555555555"},
+  "disks": {"blockdevices": [
+    {"name": "vda", "path": "/dev/vda", "size": 21474836480, "rota": false, "type": "disk", "model": null, "serial": null,
+     "children": [{"name": "vda1", "path": "/dev/vda1", "type": "part", "size": 1073741824}]}
+  ]},
+  "nics": [
+    {"ifname": "lo", "address": "00:00:00:00:00:00", "operstate": "UNKNOWN"},
+    {"ifname": "eth0", "address": "52:54:00:de:ad:01", "operstate": "UP", "addr_info": [{"family": "inet", "local": "192.0.2.71", "scope": "global"}]}
+  ],
+  "lldp": {}
+}

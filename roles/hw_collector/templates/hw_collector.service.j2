@@ -13,6 +13,7 @@ Environment=COLLECTOR_ENROLL_TOKEN_FILE={{ collector_enroll_token_path }}
 Environment=COLLECTOR_MAX_BODY_BYTES={{ collector_max_body_bytes }}
 Environment=COLLECTOR_OVERWRITE_NEXTBOOT={{ collector_overwrite_nextboot | bool | ternary('true', 'false') }}
 Environment=COLLECTOR_BASTION_IP={{ bastion_ip }}
+Environment=COLLECTOR_SCHEMA_VALIDATION={{ collector_schema_validation | default(false) | bool | ternary('true', 'false') }}
 ExecStart={{ collector_venv }}/bin/gunicorn -w 2 -b {{ bastion_ip }}:{{ collector_port }} collector_app:app
 Restart=always
 RestartSec=5

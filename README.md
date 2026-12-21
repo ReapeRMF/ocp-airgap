@@ -50,8 +50,9 @@ ansible.cfg                 # default inventory environments/dev/hosts, roles_pa
 requirements.yml            # pinned collections: community.general, ansible.posix
 environments/dev/
   hosts                     # localhost, local connection
-  group_vars/all.yml        # example site values, pinned RPM key fingerprints, iPXE URLs and checksums
+  group_vars/all.yml        # example site values (network, addresses)
 playbooks/                  # lifecycle and helper playbooks (see the table above)
+  group_vars/all.yml        # pinned RPM key fingerprints, iPXE URLs and checksums, loaded with any inventory
 roles/
   hw_collector/             # reusable role, with its tests in roles/hw_collector/tests/
   hw_discovery/             # reusable role, with its tests in roles/hw_discovery/tests/
@@ -69,7 +70,7 @@ You need two machines: an **online host** with internet access (steps 1-3) and t
    ```bash
    ansible-galaxy collection install -r requirements.yml
    ```
-2. Edit `environments/dev/group_vars/all.yml` for your network: `bastion_ip`, `pxe_subnet`, and the pinned RPM key fingerprints and iPXE checksums if yours differ. The committed values are lab examples.
+2. Edit `environments/dev/group_vars/all.yml` for your network: `bastion_ip` and `pxe_subnet`. The committed values are lab examples. The pinned RPM key fingerprints and iPXE checksums are in `playbooks/group_vars/all.yml`; if yours differ, pass them with `-e` or set them in `host_vars`.
 3. On an internet-connected host, seed the bundle:
    ```bash
    ansible-playbook playbooks/seed_airgap_bundle.yml -e seed_staging_dir="$HOME/airgap_shipment"
@@ -91,7 +92,7 @@ You need two machines: an **online host** with internet access (steps 1-3) and t
 
 ## Variables and inventory overview
 
-`ansible.cfg` sets `inventory = environments/dev/hosts`, so `environments/dev/group_vars/all.yml` loads even without `-i`. Another environment needs its own `group_vars/all.yml` with the pinned values. Any value can be overridden with `-e`.
+`ansible.cfg` sets `inventory = environments/dev/hosts`, so `environments/dev/group_vars/all.yml` loads even without `-i`. Another environment needs its own `group_vars/all.yml` with its site values. The supply-chain pins load from `playbooks/group_vars/all.yml` with any inventory. That file overrides the same name set in an inventory's `group_vars/all.yml`, so change a pin with `-e` or in `host_vars`.
 
 | Variable | Where set | Example / default | Description |
 | --- | --- | --- | --- |
@@ -101,10 +102,10 @@ You need two machines: an **online host** with internet access (steps 1-3) and t
 | `pxe_http_root` | inventory, role default | `/var/www/html` | Web root for discovery assets. |
 | `collector_port` | inventory, role defaults | `5000` | TCP port of the collector. |
 | `collector_dir`, `collector_data_dir` | inventory, role defaults | `/opt/hw-collector`, `/var/lib/hardware-inventory` | Collector code and report directories. |
-| `offline_artifacts_dir` | inventory, role default | `/opt/offline-artifacts-x86_64` | Extracted offline artifacts location. |
+| `offline_artifacts_dir` | inventory | `/opt/offline-artifacts-x86_64` | Extracted offline artifacts location. |
 | `offline_wheel_dir` | `hw_collector` default | `/opt/offline-artifacts/wheels` | If present, the collector virtualenv installs from these wheels instead of PyPI. |
-| `rpm_gpg_key_fingerprints` | inventory | CentOS official signing key | Primary fingerprints of RPM keys that may be bundled and imported. |
-| `ipxe_pxe_url`, `ipxe_efi_url`, `ipxe_pxe_checksum`, `ipxe_efi_checksum` | inventory | pinned boot.ipxe.org builds | iPXE binaries fetched by the seed playbook, verified by SHA256. |
+| `rpm_gpg_key_fingerprints` | `playbooks/group_vars/all.yml` | CentOS official signing key | Primary fingerprints of RPM keys that may be bundled and imported. |
+| `ipxe_pxe_url`, `ipxe_efi_url`, `ipxe_pxe_checksum`, `ipxe_efi_checksum` | `playbooks/group_vars/all.yml` | pinned boot.ipxe.org builds | iPXE binaries fetched by the seed playbook, verified by SHA256. |
 | `airgap_disable_gpg_check` | inventory | `false` | Skip RPM signature checks on deploy only when the pinned keys cannot be imported. |
 | `airgap_sha256sums_digest` | `-e` at deploy | none (required) | Out-of-band SHA256 of `SHA256SUMS`, from `airgap_sha256sums.sha256`. |
 | `seed_staging_dir` | `-e` at seed | play default | Where the seed playbook builds the bundle. |

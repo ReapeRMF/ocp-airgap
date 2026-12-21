@@ -41,16 +41,6 @@ argument_specs:
         description:
           - Provisioning subnet, in CIDR form, that httpd allows to download the boot menu.
           - Required when the boot menu is deployed. No default.
-      offline_artifacts_dir:
-        type: path
-        default: /opt/offline-artifacts-x86_64
-        description: Extracted offline artifacts. Kept for inventory compatibility; no task in this role reads it.
-      collector_dir:
-        type: path
-        default: /var/lib/hardware-inventory
-        description:
-          - Kept for compatibility. No task in this role reads it.
-          - hw_collector uses collector_dir for the collector application directory, whose default is /opt/hw-collector.
       collector_auth_token:
         type: str
         description:
@@ -60,3 +50,15 @@ argument_specs:
         type: path
         default: /etc/hw-collector/auth_token
         description: File that holds the admin token, read by in-band probing when collector_auth_token is unset.
+      hw_discovery_build_cache:
+        type: path
+        default: /var/cache/ipa-build
+        description:
+          - Working directory for the IPA image build.
+          - An explicit path keeps the build independent of the HOME of the user who runs Ansible and of become -H.
+      hw_discovery_force_rebuild:
+        type: bool
+        default: false
+        description:
+          - Rebuild the discovery image even when the published kernel and initramfs exist and were built from the same settings.
+          - By default the build is skipped in that case, so a second run reports no changes.
