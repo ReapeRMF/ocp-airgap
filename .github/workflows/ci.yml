@@ -94,9 +94,11 @@ jobs:
       - name: Syntax-check every playbook
         run: |
           set -euo pipefail
+          # group_vars and host_vars hold variables, not plays.
           mapfile -d '' playbooks < <(
             find playbooks roles -type f -name '*.yml' \
-              \( -path 'playbooks/*' -o -path 'roles/*/tests/*' \) -print0
+              \( -path 'playbooks/*' -o -path 'roles/*/tests/*' \) \
+              -not -path '*/group_vars/*' -not -path '*/host_vars/*' -print0
           )
           if [ "${#playbooks[@]}" -eq 0 ]; then
             echo "No playbooks found" >&2
