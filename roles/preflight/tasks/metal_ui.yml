@@ -1,0 +1,35 @@
+---
+# Optional component: GET the ocp-metal-ui health endpoint. A GET never changes
+# the UI. It runs in --check mode too.
+- name: Probe the ocp-metal-ui health endpoint
+  tags: [preflight, preflight_metal_ui]
+  ansible.builtin.uri:
+    url: "{{ preflight_metal_ui_url }}"
+    method: GET
+    validate_certs: "{{ preflight_metal_ui_validate_certs | bool }}"
+    ca_path: "{{ preflight_metal_ui_ca_path if (preflight_metal_ui_ca_path | length > 0) else omit }}"
+    timeout: "{{ preflight_metal_ui_timeout | int }}"
+    status_code: [200]
+  register: preflight_metal_ui_probe
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: Decide the ocp-metal-ui result
+  tags: [preflight, preflight_metal_ui]
+  ansible.builtin.set_fact:
+    preflight_metal_ui_status: "{{ 'PASS' if (preflight_metal_ui_probe.status | default(-1) | int) == 200 else 'FAIL' }}"
+    preflight_metal_ui_detail: |-
+      {%- if (preflight_metal_ui_probe.status | default(-1) | int) == 200 -%}{{ preflight_metal_ui_url }} answered HTTP 200
+      {%- else -%}{{ preflight_metal_ui_url }} did not answer HTTP 200: {{ preflight_metal_ui_probe.msg | default('no response') }}{%- endif -%}
+
+- name: Record the ocp-metal-ui result
+  tags: [preflight, preflight_metal_ui]
+  ansible.builtin.include_tasks:
+    file: record.yml
+    apply:
+      tags: [preflight, preflight_metal_ui]
+  vars:
+    preflight_result_check: ocp-metal-ui
+    preflight_result_status: "{{ preflight_metal_ui_status | trim }}"
+    preflight_result_detail: "{{ preflight_metal_ui_detail | trim }}"

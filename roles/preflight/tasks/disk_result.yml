@@ -1,0 +1,86 @@
+---
+# Included once per path. df -k --output=avail prints a header and the
+# available 1 KiB blocks, so device names with spaces or wrapped lines cannot shift columns.
+# (df -P and --output cannot be combined.)
+# When the path does not exist, the nearest existing parent is tried instead.
+- name: Find the nearest existing parent when the path is missing
+  tags: [preflight, preflight_disk]
+  when: preflight_disk_item.rc != 0
+  block:
+    - name: Build the list of ancestor directories
+      ansible.builtin.set_fact:
+        preflight_disk_ancestors: |-
+          {{ (preflight_disk_item.item | string).split('/')
+             | reject('equalto', '') | list }}
+
+    - name: Measure free space on ancestor directories
+      ansible.builtin.command:
+        argv: [df, -k, --output=avail, "/{{ preflight_disk_ancestors[:idx] | join('/') }}"]
+      loop: "{{ range(preflight_disk_ancestors | length, 0, -1) | list }}"
+      loop_control:
+        loop_var: idx
+        label: "/{{ preflight_disk_ancestors[:idx] | join('/') }}"
+      register: preflight_disk_ancestors_df
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Measure free space on the root filesystem
+      ansible.builtin.command:
+        argv: [df, -k, --output=avail, /]
+      register: preflight_disk_root_df
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+- name: Select the df output that succeeded
+  tags: [preflight, preflight_disk]
+  ansible.builtin.set_fact:
+    preflight_disk_line: |-
+      {%- if preflight_disk_item.rc == 0 -%}
+      {{ preflight_disk_item.stdout_lines[-1] | default('') }}
+      {%- else -%}
+      {%- set ns = namespace(line='') -%}
+      {%- for r in (preflight_disk_ancestors_df.results | default([])) -%}
+      {%- if ns.line == '' and (r.rc | default(1)) == 0 -%}
+      {%- set ns.line = r.stdout_lines[-1] | default('') -%}
+      {%- endif -%}
+      {%- endfor -%}
+      {%- if ns.line == '' and (preflight_disk_root_df.rc | default(1)) == 0 -%}
+      {%- set ns.line = preflight_disk_root_df.stdout_lines[-1] | default('') -%}
+      {%- endif -%}
+      {{ ns.line }}
+      {%- endif -%}
+
+- name: Compute free GiB
+  tags: [preflight, preflight_disk]
+  ansible.builtin.set_fact:
+    preflight_disk_free_gib: |-
+      {%- set avail = preflight_disk_line | trim -%}
+      {%- if avail is match('^[0-9]+$') -%}{{ '%.1f' | format((avail | int) / 1048576) }}
+      {%- else -%}-1{%- endif -%}
+
+- name: Decide the disk space result
+  tags: [preflight, preflight_disk]
+  ansible.builtin.set_fact:
+    preflight_disk_status: |-
+      {%- if (preflight_disk_free_gib | trim | float) < 0 -%}WARN
+      {%- elif (preflight_disk_free_gib | trim | float) < (preflight_disk_min_free_gib | float) -%}FAIL
+      {%- else -%}PASS{%- endif -%}
+    preflight_disk_detail: |-
+      {%- set free = preflight_disk_free_gib | trim | float -%}
+      {%- if free < 0 -%}free space could not be read for {{ preflight_disk_item.item }}
+      {%- elif free < (preflight_disk_min_free_gib | float) -%}{{ '%g' | format(free) }} GiB free, below the minimum of {{ preflight_disk_min_free_gib }}
+      {%- else -%}{{ '%g' | format(free) }} GiB free (minimum {{ preflight_disk_min_free_gib }} GiB){%- endif -%}
+      {%- if preflight_disk_item.rc != 0 %} (path missing; measured on its nearest existing parent){% endif -%}
+
+- name: Record the disk space result
+  tags: [preflight, preflight_disk]
+  ansible.builtin.include_tasks:
+    file: record.yml
+    apply:
+      tags: [preflight, preflight_disk]
+  vars:
+    preflight_result_check: "disk {{ preflight_disk_item.item }}"
+    preflight_result_status: "{{ preflight_disk_status | trim }}"
+    preflight_result_detail: "{{ preflight_disk_detail | trim }}"

@@ -1,0 +1,10 @@
+---
+# SPDX-License-Identifier: MIT-0
+# Example playbook for the standalone preflight role. Read-only.
+#   ansible-playbook -i inventory roles/preflight/tests/test.yml
+- name: Run the read-only preflight checks
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  roles:
+    - preflight

@@ -1,0 +1,46 @@
+---
+# Offline wheels: the directory must exist, and it should hold at least
+# preflight_min_wheels .whl files. find only lists files.
+- name: Check whether the offline wheels directory exists
+  tags: [preflight, preflight_wheels]
+  ansible.builtin.stat:
+    path: "{{ preflight_offline_wheel_dir }}"
+  register: preflight_wheels_dir
+
+- name: List wheel files in the offline wheels directory
+  tags: [preflight, preflight_wheels]
+  ansible.builtin.find:
+    paths: "{{ preflight_offline_wheel_dir }}"
+    patterns: "*.whl"
+    file_type: file
+  register: preflight_wheels_found
+  when:
+    - preflight_wheels_dir.stat.exists
+    - preflight_wheels_dir.stat.isdir | default(false)
+
+- name: Decide the offline wheels result
+  tags: [preflight, preflight_wheels]
+  ansible.builtin.set_fact:
+    preflight_wheels_status: |-
+      {%- set count = preflight_wheels_found.matched | default(0) | int -%}
+      {%- if not preflight_wheels_dir.stat.exists -%}WARN
+      {%- elif not (preflight_wheels_dir.stat.isdir | default(false)) -%}FAIL
+      {%- elif count < (preflight_min_wheels | int) -%}WARN
+      {%- else -%}PASS{%- endif -%}
+    preflight_wheels_detail: |-
+      {%- set count = preflight_wheels_found.matched | default(0) | int -%}
+      {%- if not preflight_wheels_dir.stat.exists -%}{{ preflight_offline_wheel_dir }} missing; hw_collector falls back to PyPI (fails when air-gapped)
+      {%- elif not (preflight_wheels_dir.stat.isdir | default(false)) -%}{{ preflight_offline_wheel_dir }} exists but is not a directory
+      {%- elif count < (preflight_min_wheels | int) -%}{{ preflight_offline_wheel_dir }} {{ count }} .whl, below the minimum of {{ preflight_min_wheels }}
+      {%- else -%}{{ preflight_offline_wheel_dir }} holds {{ count }} .whl file(s){%- endif -%}
+
+- name: Record the offline wheels result
+  tags: [preflight, preflight_wheels]
+  ansible.builtin.include_tasks:
+    file: record.yml
+    apply:
+      tags: [preflight, preflight_wheels]
+  vars:
+    preflight_result_check: offline_wheels
+    preflight_result_status: "{{ preflight_wheels_status | trim }}"
+    preflight_result_detail: "{{ preflight_wheels_detail | trim }}"

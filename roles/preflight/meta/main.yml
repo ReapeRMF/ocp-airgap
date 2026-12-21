@@ -1,0 +1,15 @@
+---
+# SPDX-License-Identifier: MIT-0
+galaxy_info:
+  author: ReapeRMF
+  description: Read-only readiness checks for an air-gapped discovery bastion
+  license: MIT-0
+  min_ansible_version: "2.16"
+  galaxy_tags:
+    - preflight
+    - pxe
+    - discovery
+    - bastion
+
+# The role only reads host state, so it has no role dependencies.
+dependencies: []

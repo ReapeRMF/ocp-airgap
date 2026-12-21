@@ -1,0 +1,331 @@
+---
+# pipeline_status.yml
+# Read-only end-to-end status of the discovery pipeline on this bastion:
+#   1. Bastion and services   httpd, firewalld, hw_collector
+#   2. PXE / iPXE discovery   boot.ipxe, discovery kernel and initramfs, token files (stat only)
+#   3. Collector reports      count and newest report in collector_data_dir
+#   4. ocp-metal-ui           optional; auto-detected, or forced on/off
+#   5. Install readiness      optional; ocp-install-runner, NOT DEPLOYED when absent
+# Nothing is installed, written, or changed. Token files are only stat'ed;
+# their contents are never read or printed. Safe in --check mode.
+#
+#   ansible-playbook -i environments/dev/hosts playbooks/pipeline_status.yml --ask-become-pass
+#
+# become is only used to stat root-only files such as the token files. Without
+# it those checks report UNKNOWN instead of failing.
+- name: Report discovery pipeline status (read-only)
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  vars:
+    pipeline_status_http_root: "{{ pxe_http_root | default('/var/www/html') }}"
+    pipeline_status_boot_menu: "{{ pipeline_status_http_root }}/ipxe/boot.ipxe"
+    pipeline_status_discovery_dir: "{{ ipa_output_dir | default(pipeline_status_http_root ~ '/discovery') }}"
+    pipeline_status_token_dir: /etc/hw-collector
+    pipeline_status_admin_token: "{{ collector_token_path | default(pipeline_status_token_dir ~ '/auth_token') }}"
+    pipeline_status_enroll_token: "{{ collector_enroll_token_path | default(pipeline_status_token_dir ~ '/enroll_token') }}"
+    pipeline_status_reports_dir: "{{ collector_data_dir | default('/var/lib/hardware-inventory') }}"
+    # auto: check ocp-metal-ui only when its unit or data directory exists.
+    # true / false: always / never check it.
+    pipeline_status_check_metal_ui: auto
+    pipeline_status_metal_ui_unit: ocp-metal-ui.service
+    pipeline_status_metal_ui_dir: /var/lib/ocp-metal-ui
+    pipeline_status_metal_ui_url: "https://127.0.0.1:3003/api/v1/health"
+    pipeline_status_metal_ui_validate_certs: false
+    pipeline_status_metal_ui_timeout: 5
+    # auto: report the install runner only when it is installed.
+    pipeline_status_check_install_runner: auto
+    pipeline_status_runner_path_unit: ocp-install-runner.path
+    pipeline_status_runner_binary: /usr/local/sbin/ocp-install-runner
+    pipeline_status_runner_requests_dir: /var/lib/ocp-metal-ui/ansible-workspace/ocp-install-requests
+    # true: fail at the end when any stage is FAIL.
+    pipeline_status_strict: false
+
+  tasks:
+    - name: Validate the optional-stage switches
+      ansible.builtin.assert:
+        that:
+          - pipeline_status_check_metal_ui | string | lower is in ['auto', 'true', 'false', 'yes', 'no', 'on', 'off', '1', '0']
+          - pipeline_status_check_install_runner | string | lower is in ['auto', 'true', 'false', 'yes', 'no', 'on', 'off', '1', '0']
+        fail_msg: pipeline_status_check_metal_ui and pipeline_status_check_install_runner must be auto, true, or false (yes/no, on/off, and 1/0 also work).
+
+    - name: Start with an empty status list
+      ansible.builtin.set_fact:
+        pipeline_status_results: []
+
+    - name: Locate systemctl
+      ansible.builtin.stat:
+        path: /usr/bin/systemctl
+      register: pipeline_status_systemctl
+
+    # ---- Stage 1: bastion and services ----
+    - name: Query service state for the bastion services
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=LoadState, --property=ActiveState, --property=UnitFileState, "{{ item }}.service"]
+      loop: [httpd, firewalld, hw_collector]
+      register: pipeline_status_services
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: pipeline_status_systemctl.stat.exists
+
+    - name: Record bastion service status
+      ansible.builtin.set_fact:
+        pipeline_status_results: |-
+          {%- set out = [] -%}
+          {%- for r in (pipeline_status_services.results | default([])) -%}
+          {%- set props = {} -%}
+          {%- for line in (r.stdout_lines | default([])) -%}
+          {%- if '=' in line -%}{%- set _ = props.update({line.split('=')[0]: line.split('=', 1)[1]}) -%}{%- endif -%}
+          {%- endfor -%}
+          {%- set load = props.LoadState | default('') -%}
+          {%- set active = props.ActiveState | default('') -%}
+          {%- if not pipeline_status_systemctl.stat.exists or (r.rc | default(1) | int) != 0 or load | length == 0 -%}
+          {%- set st = 'UNKNOWN' -%}{%- set dt = 'systemd is not reachable; service state cannot be checked' -%}
+          {%- elif load != 'loaded' -%}
+          {%- set st = 'FAIL' if r.item != 'firewalld' else 'WARN' -%}{%- set dt = 'not installed (' ~ load ~ ')' -%}
+          {%- elif active == 'active' -%}
+          {%- set st = 'PASS' -%}{%- set dt = 'active, ' ~ (props.UnitFileState | default('unknown')) -%}
+          {%- else -%}
+          {%- set st = 'FAIL' -%}{%- set dt = active ~ ', ' ~ (props.UnitFileState | default('unknown')) -%}
+          {%- endif -%}
+          {%- set _ = out.append({'stage': '1 bastion', 'check': r.item, 'status': st, 'detail': dt}) -%}
+          {%- endfor -%}
+          {%- if not pipeline_status_systemctl.stat.exists -%}
+          {%- for svc in ['httpd', 'firewalld', 'hw_collector'] -%}
+          {%- set _ = out.append({'stage': '1 bastion', 'check': svc, 'status': 'UNKNOWN', 'detail': 'systemctl not found'}) -%}
+          {%- endfor -%}
+          {%- endif -%}
+          {{ pipeline_status_results + out }}
+
+    # ---- Stage 2: PXE / iPXE discovery ----
+    - name: Stat the boot menu
+      ansible.builtin.stat:
+        path: "{{ pipeline_status_boot_menu }}"
+        get_checksum: false
+      register: pipeline_status_menu
+
+    - name: Check that the boot menu starts with the iPXE magic line (prints only yes or no)
+      # boot.ipxe contains the enroll token, so the file is never slurped or
+      # printed. Only the first line is compared, and only yes or no is printed.
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -c
+          - "import sys; print('yes' if open(sys.argv[1], errors='replace').readline().strip() == '#!ipxe' else 'no')"
+          - "{{ pipeline_status_boot_menu }}"
+      register: pipeline_status_menu_magic
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      no_log: true
+      when: pipeline_status_menu.stat.exists and (pipeline_status_menu.stat.readable | default(false))
+
+    - name: Stat the discovery kernel and initramfs
+      ansible.builtin.stat:
+        path: "{{ pipeline_status_discovery_dir }}/{{ item }}"
+      loop: [vmlinuz, initrd.img]
+      register: pipeline_status_images
+
+    # An unreadable parent directory (for example without become) makes stat
+    # fail. Record UNKNOWN later instead of stopping the report.
+    - name: Stat the collector token files (existence and mode only, never contents)
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+      loop:
+        - "{{ pipeline_status_admin_token }}"
+        - "{{ pipeline_status_enroll_token }}"
+      register: pipeline_status_tokens
+      failed_when: false
+
+    - name: Record PXE and iPXE discovery status
+      ansible.builtin.set_fact:
+        pipeline_status_results: |-
+          {%- set out = [] -%}
+          {%- if not pipeline_status_menu.stat.exists -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': 'boot.ipxe', 'status': 'FAIL',
+                 'detail': pipeline_status_boot_menu ~ ' is missing; deploy the boot menu'}) -%}
+          {%- elif pipeline_status_menu_magic is skipped -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': 'boot.ipxe', 'status': 'UNKNOWN',
+                 'detail': pipeline_status_boot_menu ~ ' exists but is not readable'}) -%}
+          {%- elif (pipeline_status_menu_magic.stdout | default('') | trim) == 'yes' -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': 'boot.ipxe', 'status': 'PASS', 'detail': pipeline_status_boot_menu ~ ' starts with #!ipxe'}) -%}
+          {%- else -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': 'boot.ipxe', 'status': 'FAIL',
+                 'detail': pipeline_status_boot_menu ~ ' does not start with #!ipxe'}) -%}
+          {%- endif -%}
+          {%- for r in pipeline_status_images.results -%}
+          {%- set present = r.stat.exists and ((r.stat.size | default(0) | int) > 0) -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': 'discovery ' ~ r.item, 'status': 'PASS' if present else 'FAIL',
+                 'detail': (pipeline_status_discovery_dir ~ '/' ~ r.item) ~ (' present' if present else ' missing or empty')}) -%}
+          {%- endfor -%}
+          {%- for r in pipeline_status_tokens.results -%}
+          {%- if (r.failed | default(false)) or (r.stat is not defined) -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': r.item | basename, 'status': 'UNKNOWN',
+                 'detail': r.item ~ ' not visible without root; rerun with --ask-become-pass'}) -%}
+          {%- elif r.stat.exists -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': r.item | basename, 'status': 'PASS',
+                 'detail': r.item ~ ' present, mode ' ~ (r.stat.mode | default('?')) ~ ' (contents not read)'}) -%}
+          {%- else -%}
+          {%- set _ = out.append({'stage': '2 pxe', 'check': r.item | basename, 'status': 'WARN',
+                 'detail': r.item ~ ' missing or not visible; it is created when the boot menu is deployed'}) -%}
+          {%- endif -%}
+          {%- endfor -%}
+          {{ pipeline_status_results + out }}
+
+    # ---- Stage 3: collector reports ----
+    - name: Stat the collector reports directory
+      ansible.builtin.stat:
+        path: "{{ pipeline_status_reports_dir }}"
+      register: pipeline_status_reports_dir_stat
+
+    - name: List collector reports
+      ansible.builtin.find:
+        paths: "{{ pipeline_status_reports_dir }}"
+        patterns: "*.json"
+        file_type: file
+      register: pipeline_status_reports
+      failed_when: false
+      when: pipeline_status_reports_dir_stat.stat.exists and (pipeline_status_reports_dir_stat.stat.isdir | default(false))
+
+    - name: Record collector report status
+      ansible.builtin.set_fact:
+        pipeline_status_results: |-
+          {%- set files = pipeline_status_reports.files | default([]) -%}
+          {%- if not pipeline_status_reports_dir_stat.stat.exists -%}
+          {%- set row = {'stage': '3 reports', 'check': 'reports', 'status': 'WARN',
+                 'detail': pipeline_status_reports_dir ~ ' does not exist; run setup_bastion.yml'} -%}
+          {%- elif (pipeline_status_reports.failed | default(false)) -%}
+          {%- set row = {'stage': '3 reports', 'check': 'reports', 'status': 'UNKNOWN', 'detail': pipeline_status_reports_dir ~ ' cannot be listed'} -%}
+          {%- elif files | length == 0 -%}
+          {%- set row = {'stage': '3 reports', 'check': 'reports', 'status': 'WARN', 'detail': 'no reports yet in ' ~ pipeline_status_reports_dir} -%}
+          {%- else -%}
+          {%- set newest = files | map(attribute='mtime') | max -%}
+          {%- set newest_utc = '%Y-%m-%d %H:%M:%S UTC' | strftime(newest | int, utc=true) -%}
+          {%- set row = {'stage': '3 reports', 'check': 'reports', 'status': 'PASS',
+                 'detail': (files | length) ~ ' report(s) in ' ~ pipeline_status_reports_dir ~ ', newest ' ~ (newest_utc | string)} -%}
+          {%- endif -%}
+          {{ pipeline_status_results + [row] }}
+
+    # ---- Stage 4: ocp-metal-ui (optional) ----
+    - name: Detect ocp-metal-ui
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "/etc/systemd/system/{{ pipeline_status_metal_ui_unit }}"
+        - "{{ pipeline_status_metal_ui_dir }}"
+      register: pipeline_status_ui_detect
+
+    - name: Decide whether to check ocp-metal-ui
+      ansible.builtin.set_fact:
+        pipeline_status_ui_present: "{{ pipeline_status_ui_detect.results | selectattr('stat.exists') | list | length > 0 }}"
+        pipeline_status_ui_mode: "mode-{{ pipeline_status_check_metal_ui | string | lower }}"
+
+    - name: Probe the ocp-metal-ui health endpoint
+      ansible.builtin.uri:
+        url: "{{ pipeline_status_metal_ui_url }}"
+        method: GET
+        validate_certs: "{{ pipeline_status_metal_ui_validate_certs | bool }}"
+        timeout: "{{ pipeline_status_metal_ui_timeout | int }}"
+        status_code: [200]
+      register: pipeline_status_ui_probe
+      failed_when: false
+      changed_when: false
+      check_mode: false
+      when: >-
+        pipeline_status_ui_mode in ['mode-true', 'mode-yes', 'mode-on', 'mode-1']
+        or (pipeline_status_ui_mode == 'mode-auto' and (pipeline_status_ui_present | bool))
+
+    - name: Record ocp-metal-ui status
+      ansible.builtin.set_fact:
+        pipeline_status_results: |-
+          {%- if pipeline_status_ui_mode in ['mode-false', 'mode-no', 'mode-off', 'mode-0'] -%}
+          {%- set row = {'stage': '4 metal-ui', 'check': 'ocp-metal-ui', 'status': 'SKIPPED', 'detail': 'disabled by pipeline_status_check_metal_ui=false'} -%}
+          {%- elif pipeline_status_ui_mode == 'mode-auto' and not (pipeline_status_ui_present | bool) -%}
+          {%- set row = {'stage': '4 metal-ui', 'check': 'ocp-metal-ui', 'status': 'NOT DEPLOYED',
+                 'detail': 'standalone: no ocp-metal-ui unit or ' ~ pipeline_status_metal_ui_dir ~ ' found'} -%}
+          {%- elif (pipeline_status_ui_probe.status | default(-1) | int) == 200 -%}
+          {%- set row = {'stage': '4 metal-ui', 'check': 'ocp-metal-ui', 'status': 'PASS', 'detail': pipeline_status_metal_ui_url ~ ' answered HTTP 200'} -%}
+          {%- else -%}
+          {%- set row = {'stage': '4 metal-ui', 'check': 'ocp-metal-ui', 'status': 'FAIL',
+                 'detail': pipeline_status_metal_ui_url ~ ' did not answer HTTP 200'} -%}
+          {%- endif -%}
+          {{ pipeline_status_results + [row] }}
+
+    # ---- Stage 5: install readiness (optional) ----
+    - name: Detect the install runner
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ pipeline_status_runner_binary }}"
+        - "/etc/systemd/system/{{ pipeline_status_runner_path_unit }}"
+      register: pipeline_status_runner_detect
+
+    - name: Decide whether to check the install runner
+      ansible.builtin.set_fact:
+        pipeline_status_runner_present: "{{ pipeline_status_runner_detect.results | selectattr('stat.exists') | list | length > 0 }}"
+        pipeline_status_runner_mode: "mode-{{ pipeline_status_check_install_runner | string | lower }}"
+
+    - name: Query the install runner path unit
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=LoadState, --property=ActiveState, --property=UnitFileState, "{{ pipeline_status_runner_path_unit }}"]
+      register: pipeline_status_runner_unit
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when:
+        - pipeline_status_systemctl.stat.exists
+        - >-
+          pipeline_status_runner_mode in ['mode-true', 'mode-yes', 'mode-on', 'mode-1']
+          or (pipeline_status_runner_mode == 'mode-auto' and (pipeline_status_runner_present | bool))
+
+    - name: Stat the install request directory
+      ansible.builtin.stat:
+        path: "{{ pipeline_status_runner_requests_dir }}"
+      register: pipeline_status_runner_requests
+
+    - name: Record install readiness
+      ansible.builtin.set_fact:
+        pipeline_status_results: |-
+          {%- if pipeline_status_runner_mode in ['mode-false', 'mode-no', 'mode-off', 'mode-0'] -%}
+          {%- set row = {'stage': '5 install', 'check': 'ocp-install-runner', 'status': 'SKIPPED',
+                 'detail': 'disabled by pipeline_status_check_install_runner=false'} -%}
+          {%- elif not (pipeline_status_runner_present | bool) -%}
+          {%- set row = {'stage': '5 install', 'check': 'ocp-install-runner',
+                 'status': 'NOT DEPLOYED' if pipeline_status_runner_mode == 'mode-auto' else 'FAIL',
+                 'detail': 'standalone: ' ~ pipeline_status_runner_binary ~ ' and ' ~ pipeline_status_runner_path_unit ~ ' not found'} -%}
+          {%- else -%}
+          {%- set props = {} -%}
+          {%- for line in (pipeline_status_runner_unit.stdout_lines | default([])) -%}
+          {%- if '=' in line -%}{%- set _ = props.update({line.split('=')[0]: line.split('=', 1)[1]}) -%}{%- endif -%}
+          {%- endfor -%}
+          {%- set enabled = props.UnitFileState | default('unknown') -%}
+          {%- set active = props.ActiveState | default('unknown') -%}
+          {%- set reqs = 'request directory present' if pipeline_status_runner_requests.stat.exists else 'request directory missing' -%}
+          {%- set row = {'stage': '5 install', 'check': 'ocp-install-runner', 'status': 'PASS' if enabled == 'enabled' else 'WARN',
+                 'detail': pipeline_status_runner_path_unit ~ ' ' ~ active ~ ', ' ~ enabled ~ '; ' ~ reqs} -%}
+          {%- endif -%}
+          {{ pipeline_status_results + [row] }}
+
+    - name: Print the pipeline status report
+      ansible.builtin.debug:
+        msg: |-
+          Pipeline status for {{ inventory_hostname }} (read-only)
+          {{ '%-12s  %-20s  %-12s  %s' | format('STAGE', 'CHECK', 'STATUS', 'DETAIL') }}
+          {% for r in pipeline_status_results -%}
+          {{ '%-12s  %-20s  %-12s  %s' | format(r.stage, r.check, r.status, r.detail) }}
+          {% endfor -%}
+          {% set ps_pass = pipeline_status_results | selectattr('status', 'equalto', 'PASS') | list | length -%}
+          {% set ps_warn = pipeline_status_results | selectattr('status', 'equalto', 'WARN') | list | length -%}
+          {% set ps_fail = pipeline_status_results | selectattr('status', 'equalto', 'FAIL') | list | length -%}
+          {% set ps_other = pipeline_status_results | rejectattr('status', 'in', ['PASS', 'WARN', 'FAIL']) | list | length -%}
+          PASS={{ ps_pass }}  WARN={{ ps_warn }}  FAIL={{ ps_fail }}  OTHER={{ ps_other }}
+
+    - name: Fail when a pipeline stage failed and strict mode is on
+      ansible.builtin.fail:
+        msg: One or more pipeline stages failed. See the report above.
+      when:
+        - pipeline_status_strict | bool
+        - (pipeline_status_results | selectattr('status', 'equalto', 'FAIL') | list | length) > 0

@@ -1,0 +1,24 @@
+---
+# Appends one result to preflight_results. Included once per check with:
+#   preflight_result_check   short check name shown in the summary
+#   preflight_result_status  PASS, WARN, or FAIL
+#   preflight_result_detail  one-line explanation
+# set_fact only changes in-memory variables; it never touches the host.
+- name: "Record preflight result for {{ preflight_result_check }}"
+  tags: [preflight, preflight_network, preflight_services, preflight_wheels, preflight_disk, preflight_metal_ui]
+  ansible.builtin.set_fact:
+    preflight_results: |-
+      {{ preflight_results | default([]) + [{
+           'check': preflight_result_check,
+           'status': preflight_result_status,
+           'detail': preflight_result_detail }] }}
+
+- name: "Stop when preflight_fail_fast is true after a failure of {{ preflight_result_check }}"
+  tags: [preflight, preflight_network, preflight_services, preflight_wheels, preflight_disk, preflight_metal_ui]
+  ansible.builtin.fail:
+    msg: |-
+      preflight_fail_fast is true and {{ preflight_result_check }} failed:
+      {{ preflight_result_detail }}
+  when:
+    - preflight_fail_fast | bool
+    - preflight_result_status == 'FAIL'
