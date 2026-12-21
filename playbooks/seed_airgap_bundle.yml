@@ -4,13 +4,18 @@
   connection: local
   become: false
   gather_facts: true
-  vars_files:
-    - "{{ playbook_dir }}/../vars/ipxe_checksums.yml"
-    - "{{ playbook_dir }}/../vars/rpm_gpg_keys.yml"
-
   vars:
     # Historical default is a specific user home. Override with -e seed_staging_dir=...
     staging_dir: "{{ seed_staging_dir | default('/home/dstratfo/airgap_shipment') }}"
+
+    # Primary-key fingerprints from "gpg --with-colons" output.
+    # GnuPG prints the "fpr" record of a primary key after its "pub" record,
+    # with any "rvk" (designated revoker) records in between, and prints each
+    # subkey's "fpr" after its "sub" record. So take the first "fpr" after a
+    # "pub" line, but never cross into the next key record (pub/sec/sub/ssb).
+    # Field 10 of the "fpr" record is the fingerprint. Secret-key records
+    # ("sec") are ignored, as before.
+    rpm_gpg_primary_fpr_regex: '(?m)^pub:[^\n]*\n(?:(?!(?:pub|sec|sub|ssb):)[^\n]*\n)*?fpr:(?:[^:\n]*:){8}([0-9A-Fa-f]+):'
 
   tasks:
     - name: Clean existing staging directory
@@ -39,7 +44,7 @@
           - ipxe_efi_checksum | default('') | length > 0
         fail_msg: >-
           ipxe_pxe_checksum and ipxe_efi_checksum are required.
-          They live in vars/ipxe_checksums.yml.
+          Set them in the inventory (environments/dev/group_vars/all.yml).
           Pass -e allow_unverified_ipxe=true only when you accept rolling binaries.
       when: not (allow_unverified_ipxe | default(false) | bool)
 
@@ -85,16 +90,20 @@
     - name: Require pinned RPM key fingerprints
       ansible.builtin.assert:
         that:
-          - rpm_gpg_key_fingerprints | length > 0
-        fail_msg: "vars/rpm_gpg_keys.yml has no fingerprints."
+          - rpm_gpg_key_fingerprints | default([]) | length > 0
+        fail_msg: "rpm_gpg_key_fingerprints is empty or not defined. Set it in the inventory (environments/dev/group_vars/all.yml)."
 
     - name: Fingerprint host RPM signing keys
-      ansible.builtin.shell:
-        cmd: |
-          set -euo pipefail
-          gpg --batch --with-colons --import-options show-only --import "{{ item.path }}" \
-            | awk -f "{{ playbook_dir }}/../scripts/primary-fpr.awk"
-        executable: /bin/bash
+      # Read-only listing; show-only never imports the key into a keyring.
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --batch
+          - --with-colons
+          - --import-options
+          - show-only
+          - --import
+          - "{{ item.path }}"
       register: seed_gpg_fpr
       changed_when: false
       loop: "{{ seed_gpg_keys.files }}"
@@ -102,9 +111,9 @@
     - name: Reject RPM key files that contain more than one key
       ansible.builtin.assert:
         that:
-          - item.stdout_lines | length < 2
+          - (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list) | length < 2
         fail_msg: >-
-          {{ item.item.path | basename }} has fingerprints {{ item.stdout_lines }}.
+          {{ item.item.path | basename }} has fingerprints {{ (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list) }}.
           Each RPM key file must contain exactly one key.
       loop: "{{ seed_gpg_fpr.results }}"
 
@@ -113,16 +122,20 @@
         seed_gpg_keys_pinned: "{{ seed_gpg_keys_pinned | default([]) + [item.item] }}"
       loop: "{{ seed_gpg_fpr.results }}"
       when:
-        - item.stdout_lines | length == 1
-        - item.stdout_lines[0] in rpm_gpg_key_fingerprints
+        - (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list) | length == 1
+        - (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list)[0] in rpm_gpg_key_fingerprints
 
     - name: Require a pinned RPM signing key on the online host
       ansible.builtin.assert:
         that:
           - seed_gpg_keys_pinned | length > 0
         fail_msg: >-
-          No key in /etc/pki/rpm-gpg matches vars/rpm_gpg_keys.yml.
-          Seen {{ seed_gpg_fpr.results | map(attribute='stdout') | list }}.
+          No key in /etc/pki/rpm-gpg matches rpm_gpg_key_fingerprints in the inventory (environments/dev/group_vars/all.yml).
+          Seen {{
+          seed_gpg_fpr.results | map(attribute='stdout')
+          | map('regex_findall', rpm_gpg_primary_fpr_regex)
+          | map('map', 'upper') | map('list') | list
+          }}.
           Allowed {{ rpm_gpg_key_fingerprints }}.
 
     - name: Copy pinned RPM signing keys into the bundle
