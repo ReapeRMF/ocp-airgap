@@ -6,7 +6,10 @@ file under `playbooks/` and `roles/*/tests/`, shellcheck, and gitleaks. No job
 is skipped. Actions are pinned to commit SHAs. The gitleaks tarball is checked
 against the release `checksums.txt` and a digest pinned in the workflow.
 `requirements-ci.txt` pins the Python tools. Dependabot watches GitHub Actions
-and that pip file.
+and that pip file. It does not bump two pins that live only in the workflow:
+the gitleaks release (`GITLEAKS_VERSION` and `GITLEAKS_SHA256`) and the
+ansible-core `2.16.20` syntax-check leg. Update those by hand when you move
+gitleaks or the 2.16 line.
 
 Production ansible-lint stays enabled. `var-naming[no-role-prefix]` is not
 disabled for the repository. Role-internal registers were renamed. The public
@@ -54,7 +57,7 @@ No task ever rendered `dhcpd.conf.j2` or `dnsmasq.conf.j2`, so this repository d
 
 ### Hardcoded path, not a credential
 
-`seed_airgap_bundle.yml` still defaults `staging_dir` to `/home/dstratfo/airgap_shipment`. Override with `-e seed_staging_dir=...`. No passwords, tokens, or API keys are committed. gitleaks covers that in CI.
+`seed_airgap_bundle.yml` still defaults `staging_dir` to `/home/<user>/airgap_shipment`. Override with `-e seed_staging_dir=...`. No passwords, tokens, or API keys are committed. gitleaks covers that in CI.
 
 `ansible.cfg` sets `host_key_checking = False`. `environments/dev/hosts` sets `ansible_connection=local` for localhost, and the bogus `ENV=environments/dev` host line is gone.
 
