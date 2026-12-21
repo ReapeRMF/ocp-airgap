@@ -1,6 +1,7 @@
 ---
-# Included once per path. df -Pk prints a header and one line:
-# Filesystem 1024-blocks Used Available Capacity Mounted-on
+# Included once per path. df -k --output=avail prints a header and the
+# available 1 KiB blocks, so device names with spaces or wrapped lines cannot shift columns.
+# (df -P and --output cannot be combined.)
 # When the path does not exist, the nearest existing parent is tried instead.
 - name: Find the nearest existing parent when the path is missing
   tags: [preflight, preflight_disk]
@@ -14,7 +15,7 @@
 
     - name: Measure free space on ancestor directories
       ansible.builtin.command:
-        argv: [df, -Pk, "/{{ preflight_disk_ancestors[:idx] | join('/') }}"]
+        argv: [df, -k, --output=avail, "/{{ preflight_disk_ancestors[:idx] | join('/') }}"]
       loop: "{{ range(preflight_disk_ancestors | length, 0, -1) | list }}"
       loop_control:
         loop_var: idx
@@ -26,7 +27,7 @@
 
     - name: Measure free space on the root filesystem
       ansible.builtin.command:
-        argv: [df, -Pk, /]
+        argv: [df, -k, --output=avail, /]
       register: preflight_disk_root_df
       changed_when: false
       failed_when: false
@@ -55,8 +56,8 @@
   tags: [preflight, preflight_disk]
   ansible.builtin.set_fact:
     preflight_disk_free_gib: |-
-      {%- set cols = (preflight_disk_line | trim).split() -%}
-      {%- if cols | length >= 4 and cols[3] is match('^[0-9]+$') -%}{{ '%.1f' | format((cols[3] | int) / 1048576) }}
+      {%- set avail = preflight_disk_line | trim -%}
+      {%- if avail is match('^[0-9]+$') -%}{{ '%.1f' | format((avail | int) / 1048576) }}
       {%- else -%}-1{%- endif -%}
 
 - name: Decide the disk space result

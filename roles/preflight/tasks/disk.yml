@@ -4,7 +4,7 @@
 - name: Check free disk space on each preflight path
   tags: [preflight, preflight_disk]
   ansible.builtin.command:
-    argv: [df, -Pk, "{{ item }}"]
+    argv: [df, -k, --output=avail, "{{ item }}"]
   loop: "{{ preflight_disk_paths }}"
   loop_control:
     label: "{{ item }}"
