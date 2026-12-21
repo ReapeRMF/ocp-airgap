@@ -4,6 +4,9 @@
 # The httpd limit is loaded before boot.ipxe is written.
 
 - name: Ensure the collector token is available to the boot menu
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.include_role:
     name: hw_collector
     tasks_from: token.yml
@@ -11,6 +14,9 @@
       become: true
 
 - name: Require the provisioning subnet before publishing the boot menu
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.assert:
     that:
       - pxe_subnet is defined
@@ -20,12 +26,18 @@
       boot.ipxe contains the enroll token.
 
 - name: Install httpd
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.package:
     name: httpd
     state: present
   become: true
 
 - name: Restrict discovery web directories
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.template:
     src: httpd/ipxe.conf.j2
     dest: /etc/httpd/conf.d/ipxe-discovery.conf
@@ -34,9 +46,15 @@
   notify: Restart httpd
 
 - name: Apply the httpd restriction before the boot menu exists
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.meta: flush_handlers
 
 - name: Enable httpd
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.service:
     name: httpd
     state: started
@@ -44,15 +62,21 @@
   become: true
 
 - name: Ensure iPXE directory exists
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.file:
-    path: /var/www/html/ipxe
+    path: "{{ pxe_http_root | default('/var/www/html') }}/ipxe"
     state: directory
     mode: '0755'
   become: true
 
 - name: Deploy iPXE boot menu
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
   ansible.builtin.template:
     src: ipxe/boot.ipxe.j2
-    dest: /var/www/html/ipxe/boot.ipxe
+    dest: "{{ pxe_http_root | default('/var/www/html') }}/ipxe/boot.ipxe"
     mode: '0644'
   become: true

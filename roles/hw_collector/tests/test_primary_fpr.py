@@ -1,5 +1,7 @@
 """Primary RPM key fingerprints are read from gpg --with-colons output in Jinja.
 
+Note: this file tests the seed and deploy playbooks, not the hw_collector role itself.
+
 The tests take the regex and the extraction expressions straight from
 playbooks/deploy_airgap_bastion.yml and playbooks/seed_airgap_bundle.yml and
 evaluate them with Ansible's own templating engine, so they check the exact

@@ -1,0 +1,85 @@
+---
+# Validated by Ansible when the role runs through roles: or include_role
+# without tasks_from. include_role with tasks_from (token.yml) skips this
+# validation, so token.yml only relies on its own defaults.
+argument_specs:
+  main:
+    short_description: Install the hardware-discovery collector service
+    options:
+      bastion_ip:
+        type: str
+        required: true
+        description:
+          - Address the collector binds to and that clients use to reach it.
+          - No default. Use an address from the TEST-NET range, such as 192.0.2.10, only in examples.
+      pxe_subnet:
+        type: str
+        description:
+          - Provisioning subnet, in CIDR form, allowed to reach collector_port.
+          - Required unless collector_skip_firewalld is true. No default.
+      collector_skip_firewalld:
+        type: bool
+        default: false
+        description:
+          - Skip the firewalld check and the rule that limits the collector port to pxe_subnet.
+          - Leave false unless another firewall already restricts the port.
+      collector_user:
+        type: str
+        default: hwcollector
+        description: System user that runs the collector.
+      collector_group:
+        type: str
+        default: hwcollector
+        description: System group that runs the collector and can read the token files.
+      collector_dir:
+        type: path
+        default: /opt/hw-collector
+        description: Directory that holds the collector application.
+      collector_venv:
+        type: path
+        default: /opt/hw-collector/venv
+        description: Python virtual environment for gunicorn and Flask.
+      collector_port:
+        type: int
+        default: 5000
+        description: TCP port the collector listens on.
+      collector_data_dir:
+        type: path
+        default: /var/lib/hardware-inventory
+        description: Directory where inventory reports are stored as JSON files.
+      pxe_http_root:
+        type: path
+        default: /var/www/html
+        description: Web root. The collector writes per-machine next-boot scripts under its nextboot/ directory.
+      offline_wheel_dir:
+        type: path
+        default: /opt/offline-artifacts/wheels
+        description:
+          - Directory of pre-downloaded Python wheels.
+          - When it exists, packages are installed from it with --no-index. Otherwise they come from PyPI.
+      collector_token_path:
+        type: path
+        default: /etc/hw-collector/auth_token
+        description: File that holds the admin token (full create and update). Never placed under the web root.
+      collector_enroll_token_path:
+        type: path
+        default: /etc/hw-collector/enroll_token
+        description: File that holds the enroll token (create-only). This is the token rendered into the boot menu.
+      collector_auth_token:
+        type: str
+        description:
+          - Admin token to install. When unset, an existing file is kept, or a random token is generated.
+          - Secret. Pass it from a vault, never commit it.
+      collector_enroll_token:
+        type: str
+        description:
+          - Enroll token to install. When unset, an existing file is kept, or a random token is generated.
+          - Secret. Pass it from a vault, never commit it.
+      collector_max_body_bytes:
+        type: int
+        default: 1048576
+        description: Largest inventory report body the collector accepts, in bytes.
+      collector_overwrite_nextboot:
+        type: bool
+        default: false
+        description: Let a new report replace an existing next-boot script for the same machine.

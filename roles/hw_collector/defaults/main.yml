@@ -5,6 +5,11 @@ collector_dir: /opt/hw-collector
 collector_port: 5000
 collector_venv: /opt/hw-collector/venv
 
+# Where inventory reports are stored, and the web root whose nextboot/ directory
+# holds per-machine next-boot scripts. Both used to be inline defaults only.
+collector_data_dir: /var/lib/hardware-inventory
+pxe_http_root: /var/www/html
+
 # Directory containing pre-downloaded wheels for air-gapped installs.
 # If this directory exists when the role runs, it will install from there instead of PyPI.
 offline_wheel_dir: /opt/offline-artifacts/wheels
@@ -17,3 +22,10 @@ collector_max_body_bytes: 1048576
 collector_overwrite_nextboot: false
 # setup_bastion fails when firewalld is inactive unless this is true.
 collector_skip_firewalld: false
+
+# Required inputs with no default, set them in inventory:
+#   bastion_ip   address the collector binds to and clients use to reach it
+#   pxe_subnet   provisioning subnet allowed to reach collector_port, unless
+#                collector_skip_firewalld is true
+# Optional secrets with no default (generated on the host when unset):
+#   collector_auth_token, collector_enroll_token

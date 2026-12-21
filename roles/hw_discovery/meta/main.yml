@@ -1,7 +1,7 @@
 ---
 # SPDX-License-Identifier: MIT-0
 galaxy_info:
-  author: dstrat
+  author: ReapeRMF
   description: PXE and iPXE hardware-discovery bastion services
   license: MIT-0
   min_ansible_version: "2.16"

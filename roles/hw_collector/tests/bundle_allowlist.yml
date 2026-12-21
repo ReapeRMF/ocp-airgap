@@ -1,6 +1,7 @@
 ---
 # Builds SHA256SUMS the same way playbooks/seed_airgap_bundle.yml does, then
 # parses it the same way playbooks/deploy_airgap_bastion.yml does.
+# This file tests playbooks/seed_airgap_bundle.yml and playbooks/deploy_airgap_bastion.yml, not the hw_collector role itself.
 - name: Bundle allow-list matches seed SHA256SUMS
   hosts: localhost
   connection: local

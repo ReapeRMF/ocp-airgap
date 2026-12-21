@@ -87,13 +87,32 @@
   no_log: true
   when: collector_enroll_token | default('') | length > 0
 
+# In --check mode on a fresh host the token files above are predicted but not
+# written, so the slurp would fail on a missing file. Read the file only when
+# it exists, and use a placeholder fact for the rest of a check-mode run.
+- name: Check whether the enroll token file exists
+  ansible.builtin.stat:
+    path: "{{ collector_enroll_token_path }}"
+  register: hw_collector_enroll_file
+  when: ansible_check_mode | bool
+
 - name: Load the collector enroll token for the boot menu
   ansible.builtin.slurp:
     src: "{{ collector_enroll_token_path }}"
   register: hw_collector_enroll_slurp
   no_log: true
+  when: not (ansible_check_mode | bool) or (hw_collector_enroll_file.stat.exists | default(false))
 
 - name: Publish the enroll token fact
   ansible.builtin.set_fact:
     hw_collector_enroll_token: "{{ hw_collector_enroll_slurp.content | b64decode | trim }}"
   no_log: true
+  when: not (ansible_check_mode | bool) or (hw_collector_enroll_file.stat.exists | default(false))
+
+- name: Use a placeholder enroll token for the rest of this check-mode run
+  ansible.builtin.set_fact:
+    hw_collector_enroll_token: check-mode-placeholder
+  no_log: true
+  when:
+    - ansible_check_mode | bool
+    - not (hw_collector_enroll_file.stat.exists | default(false))

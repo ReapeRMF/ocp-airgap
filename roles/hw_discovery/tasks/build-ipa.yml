@@ -2,6 +2,9 @@
 # roles/hw_discovery/tasks/build-ipa.yml
 
 - name: Create working build cache directories
+  tags:
+    - hw_discovery
+    - hw_discovery_image
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -11,6 +14,9 @@
     - "{{ ipa_output_dir }}"
 
 - name: Clean previous IPA build artifacts
+  tags:
+    - hw_discovery
+    - hw_discovery_image
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -20,6 +26,9 @@
     - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
 
 - name: Generate the hw-discovery element layout dynamically
+  tags:
+    - hw_discovery
+    - hw_discovery_image
   ansible.builtin.copy:
     dest: "{{ lookup('env', 'HOME') }}/.cache/ipa-build/dib-build/elements/hw-discovery/install.d/99-hw-discovery"
     mode: '0755'
@@ -246,6 +255,9 @@
       systemctl enable hw-discovery.service
 
 - name: Build custom IPA Image (CentOS Stream 9 framework)
+  tags:
+    - hw_discovery
+    - hw_discovery_image
   ansible.builtin.command:
     cmd: >-
       ironic-python-agent-builder centos
@@ -258,7 +270,24 @@
   # The builder always recompiles. Preceding tasks delete the previous artifacts.
   changed_when: true
 
+# In --check mode the build command is skipped, so on a host that has not
+# built yet the artifacts do not exist and the copy below would fail.
+- name: Check whether the built kernel and initramfs exist
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.kernel"
+    - "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
+  register: hw_discovery_ipa_artifacts
+  when: ansible_check_mode | bool
+
 - name: Move kernel and initramfs to configured output location
+  tags:
+    - hw_discovery
+    - hw_discovery_image
   ansible.builtin.copy:
     src: "{{ item.src }}"
     dest: "{{ item.dest }}"
@@ -270,7 +299,16 @@
     - src: "{{ lookup('env', 'HOME') }}/.cache/ipa-build/ipa-hw-discovery.initramfs"
       dest: "{{ ipa_output_dir }}/initrd.img"
   become: true
+  when: >-
+    not (ansible_check_mode | bool)
+    or (hw_discovery_ipa_artifacts.results | default([])
+        | selectattr('stat.exists', 'defined')
+        | selectattr('stat.exists') | list | length == 2)
 
 # FIXED: Automatically re-renders and updates your active iPXE boot menu configuration immediately
 - name: Automatically deploy/refresh iPXE boot menu to match new image paths
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+    - hw_discovery_menu
   ansible.builtin.include_tasks: deploy_ipxe_menu.yml
