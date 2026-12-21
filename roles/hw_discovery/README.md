@@ -71,8 +71,8 @@ Deploy only the boot menu, using an image built elsewhere:
 | ```collector_port``` | ```5000``` | no | Collector port baked into the discovery image and used by in-band probing. |
 | ```collector_auth_token``` | unset | no | Admin token for in-band probing. Secret. When unset, it is read from ```collector_token_path```. |
 | ```collector_token_path``` | ```/etc/hw-collector/auth_token``` | no | Admin token file read by in-band probing. |
-| ```offline_artifacts_dir``` | ```/opt/offline-artifacts-x86_64``` | no | Kept for inventory compatibility. No task in this role reads it. |
-| ```collector_dir``` | ```/var/lib/hardware-inventory``` | no | Kept for compatibility. No task in this role reads it. ```hw_collector``` uses ```collector_dir``` for the application directory (default ```/opt/hw-collector```). |
+| ```hw_discovery_build_cache``` | ```/var/cache/ipa-build``` | no | Working directory for the IPA image build. An explicit path keeps the build independent of the HOME of the user who runs Ansible and of become -H. |
+| ```hw_discovery_force_rebuild``` | ```false``` | no | Rebuild even when the published image exists and was built from the same settings. |
 
 Output: the fact ```hw_collector_enroll_token``` comes from ```hw_collector``` ```token.yml``` and is rendered into the boot menu.
 
@@ -101,7 +101,7 @@ Publish the image to another directory:
 ansible-playbook -i inventory discovery.yml -e build_ipa_image=true -e ipa_output_dir=/srv/www/discovery
 ```
 
-The image build always rebuilds: it deletes the previous build artifacts first, so a build run reports changes every time. Deploying the boot menu is idempotent.
+The image build rebuilds only when ```hw_discovery_force_rebuild``` is true, when the published ```vmlinuz``` or ```initrd.img``` is missing, or when the generated build element changed (for example after ```bastion_ip``` or ```collector_port``` changed). Otherwise it skips the build, so a second run reports no changes. The boot menu is still refreshed. Deploying the boot menu is idempotent.
 
 Tags: ```hw_discovery``` (every task), ```hw_discovery_image``` (image build), ```hw_discovery_menu``` (boot menu deploy, including the deploy that follows the image build), and ```hw_discovery_inband``` (in-band probing). For example, ```--tags hw_discovery_menu``` deploys only the boot menu.
 
@@ -130,3 +130,7 @@ Any change to ```templates/ipxe/boot.ipxe.j2``` also needs a real PXE boot test 
 | Machines download the menu but not the image | ```vmlinuz``` or ```initrd.img``` missing from ```ipa_output_dir```. | Build the image, or copy it into ```ipa_output_dir```. |
 | ```No admin token at ...``` | In-band probing found no token file. | Run ```hw_collector``` first, or pass ```collector_auth_token```. |
 | Boot menu points at ```192.0.2.10``` | No address was detected and ```bastion_ip``` is unset. | Set ```bastion_ip``` in inventory. |
+
+## Removed defaults
+
+```collector_dir``` and ```offline_artifacts_dir``` were defaults of this role that no task read. ```collector_dir``` also collided with the ```hw_collector``` variable of the same name, which is the collector application directory (default ```/opt/hw-collector```). Both are gone from this role. Setting either one in inventory is harmless and has no effect on ```hw_discovery```.

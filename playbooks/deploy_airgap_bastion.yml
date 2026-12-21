@@ -159,6 +159,16 @@
           The air-gap bundle has no rpm_gpg_keys. Re-run seed_airgap_bundle.yml
           so the bastion can verify RPM signatures.
 
+    - name: Require the pinned RPM signing key fingerprints
+      ansible.builtin.assert:
+        that:
+          - rpm_gpg_key_fingerprints is defined
+          - rpm_gpg_key_fingerprints | length > 0
+        fail_msg: >-
+          rpm_gpg_key_fingerprints is empty or not defined. It is set in
+          playbooks/group_vars/all.yml. Pass it with -e or set it in host_vars
+          to pin different keys.
+
     - name: Fingerprint bundled RPM signing keys
       # Read-only listing; show-only never imports the key into a keyring.
       ansible.builtin.command:
@@ -182,7 +192,7 @@
         fail_msg: >-
           {{ item.item.path | basename }} has fingerprints {{ (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list) }}.
           Each file must contain exactly one key, and that key must be listed
-          in the inventory (environments/dev/group_vars/all.yml).
+          in rpm_gpg_key_fingerprints (playbooks/group_vars/all.yml).
       loop: "{{ deploy_gpg_fpr.results }}"
 
     - name: Import pinned RPM signing keys

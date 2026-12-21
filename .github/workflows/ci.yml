@@ -94,9 +94,11 @@ jobs:
       - name: Syntax-check every playbook
         run: |
           set -euo pipefail
+          # group_vars and host_vars hold variables, not plays.
           mapfile -d '' playbooks < <(
             find playbooks roles -type f -name '*.yml' \
-              \( -path 'playbooks/*' -o -path 'roles/*/tests/*' \) -print0
+              \( -path 'playbooks/*' -o -path 'roles/*/tests/*' \) \
+              -not -path '*/group_vars/*' -not -path '*/host_vars/*' -print0
           )
           if [ "${#playbooks[@]}" -eq 0 ]; then
             echo "No playbooks found" >&2
@@ -156,8 +158,19 @@ jobs:
       - name: Install test dependencies
         run: pip install -r requirements-test.txt
 
-      - name: Run collector security tests
-        run: pytest roles/hw_collector/tests/test_collector_security.py roles/hw_collector/tests/test_primary_fpr.py
+      # The standalone role tests run ansible-playbook. requirements-ci.txt
+      # pins ansible-core together with the lint tools.
+      - name: Install ansible-core
+        run: pip install -r requirements-ci.txt
+
+      - name: Install collections
+        run: ansible-galaxy collection install -r requirements.yml
+
+      # Every role test suite: roles/*/tests/test_*.py, including the
+      # standalone role tests and the hardware report schema tests.
+      # Tests that need root and systemd skip on the runner.
+      - name: Run role tests
+        run: pytest roles/
 
   gitleaks:
     name: gitleaks

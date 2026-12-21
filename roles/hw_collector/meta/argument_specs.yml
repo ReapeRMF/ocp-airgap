@@ -22,6 +22,8 @@ argument_specs:
         default: false
         description:
           - Skip the firewalld check and the rule that limits the collector port to pxe_subnet.
+          - It matters when firewalld is inactive. With false, the role then fails closed.
+          - With true, it continues without a firewalld rule, even when firewalld is active.
           - Leave false unless another firewall already restricts the port.
       collector_user:
         type: str
@@ -83,3 +85,10 @@ argument_specs:
         type: bool
         default: false
         description: Let a new report replace an existing next-boot script for the same machine.
+      collector_schema_validation:
+        type: bool
+        default: false
+        description:
+          - Optional component. Also store a schema 1.0 copy of each report in collector_data_dir/normalized/.
+          - Legacy reports are normalized first. Reports that fail validation get an errors file there and a warning in the log.
+          - The raw report and the POST response never change. When false, the collector behaves as before.

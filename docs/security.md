@@ -56,7 +56,7 @@ can reach port 80.
 ## RPM signatures and the bundle manifest
 
 `airgap_disable_gpg_check` defaults to `false`. Only RPM keys whose primary
-fingerprint is listed in `environments/dev/group_vars/all.yml` are copied and imported.
+fingerprint is listed in `rpm_gpg_key_fingerprints` (`playbooks/group_vars/all.yml`) are copied and imported.
 Each key file must contain exactly one key. A second key appended to a
 pinned file fails the seed and the deploy.
 The list currently contains the CentOS official signing key
@@ -86,7 +86,7 @@ the pinned keys.
 
 ## iPXE checksums
 
-`environments/dev/group_vars/all.yml` pins the SHA256 of the `boot.ipxe.org` builds
+`playbooks/group_vars/all.yml` pins the SHA256 of the `boot.ipxe.org` builds
 fetched on 2026-11-19. Pass `-e allow_unverified_ipxe=true` to skip that
 check. Deploy fails if `ipxe.pxe` or `ipxe.efi` is missing.
 
