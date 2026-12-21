@@ -1,0 +1,3 @@
+---
+# Matches min_ansible_version in each role's meta/main.yml.
+requires_ansible: ">=2.16.0"

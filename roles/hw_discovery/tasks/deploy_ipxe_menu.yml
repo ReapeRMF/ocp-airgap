@@ -3,12 +3,18 @@
 # Deploys the iPXE boot menu (rendered from template)
 # The httpd limit is loaded before boot.ipxe is written.
 
+- name: Find the hw_collector role that provides the tokens
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
+  ansible.builtin.include_tasks: resolve_collector_role.yml
+
 - name: Ensure the collector token is available to the boot menu
   tags:
     - hw_discovery
     - hw_discovery_menu
   ansible.builtin.include_role:
-    name: hw_collector
+    name: "{{ hw_discovery_collector_role }}"
     tasks_from: token.yml
     apply:
       become: true

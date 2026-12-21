@@ -85,7 +85,7 @@ Ansible checks these inputs against ```meta/argument_specs.yml``` when the role 
 | IPA image build and boot menu | ```build_ipa_image``` | ```false``` | No image is built and the role does not deploy the menu. Build with a play that calls ```tasks_from: build-ipa.yml```, deploy the menu with ```tasks_from: deploy_ipxe_menu.yml```, or let an external pipeline supply the image. |
 | In-band probing | ```inband_discovery``` | ```false``` | The host is not probed and nothing is posted to the collector. Use the PXE discovery image, or a static inventory, instead. |
 
-Hard dependency: ```roles/hw_collector``` must be available next to this role whenever the boot menu is deployed or in-band probing reads the token from disk. The role declares this in its README because Ansible role metadata cannot declare a dependency on part of another role.
+Hard dependency: ```roles/hw_collector``` must be available next to this role whenever the boot menu is deployed or in-band probing reads the token from disk. The role declares this in its README because Ansible role metadata cannot declare a dependency on part of another role. `tasks/resolve_collector_role.yml` checks that `hw_collector/tasks/token.yml` is next to this role and picks the role name for the layout in use: `hw_collector` from the repository `roles/` directory, or `reapermf.ocp_discovery.hw_collector` from the installed collection (see the collection section of the repository README).
 
 ## Examples
 

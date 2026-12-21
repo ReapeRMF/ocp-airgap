@@ -122,7 +122,6 @@ ansible-playbook roles/hw_collector/tests/bundle_allowlist.yml
 
 ```bundle_allowlist.yml``` and ```test_primary_fpr.py``` live here but test the seed and deploy playbooks, not ```hw_collector```. ```test_collector_security.py``` tests the collector application in ```files/collector_app.py```.
 
-
 ## Hardware report schema 1.0
 
 ```files/schemas/hardware-report-1.0.schema.json``` is the canonical, versioned JSON schema for hardware discovery reports (JSON Schema draft 2020-12). Its SHA256 is recorded in the sibling ```.sha256``` file, so vendored copies in other repositories can be checked against it.

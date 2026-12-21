@@ -1,0 +1,49 @@
+---
+# roles/hw_discovery/tasks/resolve_collector_role.yml
+# hw_discovery calls hw_collector tasks_from: token.yml. That is a hard
+# dependency of the boot menu deploy and of in-band probing.
+#
+# The same role files run in two layouts:
+#   - from the repository roles/ directory, where the collector is "hw_collector"
+#   - from the installed collection, where it is
+#     "reapermf.ocp_discovery.hw_collector"
+# ansible_collection_name is set only when this role was loaded from a
+# collection, so it picks the matching name. Using the collection name also
+# keeps an unrelated local role called hw_collector from being picked up.
+- name: Resolve the hw_collector role that provides token.yml
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
+    - hw_discovery_inband
+  ansible.builtin.set_fact:
+    hw_discovery_collector_role: >-
+      {{
+        (ansible_collection_name ~ '.hw_collector')
+        if (ansible_collection_name | default('', true) | length > 0)
+        else 'hw_collector'
+      }}
+
+# The collector role sits next to this role in both layouts.
+- name: Check that hw_collector is available next to hw_discovery
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
+    - hw_discovery_inband
+  ansible.builtin.stat:
+    path: "{{ role_path }}/../hw_collector/tasks/token.yml"
+  register: hw_discovery_collector_token_tasks
+
+- name: Require hw_collector next to hw_discovery
+  tags:
+    - hw_discovery
+    - hw_discovery_menu
+    - hw_discovery_inband
+  ansible.builtin.assert:
+    that:
+      - hw_discovery_collector_token_tasks.stat.exists | default(false) | bool
+    fail_msg: >-
+      hw_discovery needs hw_collector (tasks/token.yml) next to it, because the
+      boot menu and in-band probing read the collector tokens. From the
+      repository, keep roles/hw_collector beside roles/hw_discovery. From an
+      installed collection, install reapermf.ocp_discovery, which ships both.
+    success_msg: "{{ hw_discovery_collector_role }} is available."
