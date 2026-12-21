@@ -1,0 +1,85 @@
+---
+# preflight: read-only readiness checks. Every task only reads host state, so a
+# run reports changed=0 and is safe in --check mode.
+# Results collect in preflight_results and print as one summary at the end.
+
+- name: Start with an empty preflight result list
+  tags: [preflight, preflight_network, preflight_services, preflight_wheels, preflight_disk, preflight_metal_ui]
+  ansible.builtin.set_fact:
+    preflight_results: []
+
+- name: Check bastion_ip and pxe_subnet
+  tags: [preflight, preflight_network]
+  ansible.builtin.include_tasks:
+    file: network.yml
+    apply:
+      tags: [preflight, preflight_network]
+  when: preflight_check_network | bool
+
+- name: Check the firewalld service
+  tags: [preflight, preflight_services]
+  ansible.builtin.include_tasks:
+    file: service.yml
+    apply:
+      tags: [preflight, preflight_services]
+  vars:
+    preflight_service_name: firewalld
+  when: preflight_check_firewalld | bool
+
+- name: Check the httpd service
+  tags: [preflight, preflight_services]
+  ansible.builtin.include_tasks:
+    file: service.yml
+    apply:
+      tags: [preflight, preflight_services]
+  vars:
+    preflight_service_name: httpd
+  when: preflight_check_httpd | bool
+
+- name: Check the offline Python wheels
+  tags: [preflight, preflight_wheels]
+  ansible.builtin.include_tasks:
+    file: wheels.yml
+    apply:
+      tags: [preflight, preflight_wheels]
+  when: preflight_check_offline_wheels | bool
+
+- name: Check free disk space
+  tags: [preflight, preflight_disk]
+  ansible.builtin.include_tasks:
+    file: disk.yml
+    apply:
+      tags: [preflight, preflight_disk]
+  when: preflight_check_disk | bool
+
+- name: Check ocp-metal-ui reachability (optional)
+  tags: [preflight, preflight_metal_ui]
+  ansible.builtin.include_tasks:
+    file: metal_ui.yml
+    apply:
+      tags: [preflight, preflight_metal_ui]
+  when: preflight_check_metal_ui | bool
+
+- name: Print the preflight summary
+  tags: [preflight, preflight_network, preflight_services, preflight_wheels, preflight_disk, preflight_metal_ui]
+  ansible.builtin.debug:
+    msg: |-
+      Preflight summary for {{ inventory_hostname }}
+      {{ '%-6s  %-22s  %s' | format('STATUS', 'CHECK', 'DETAIL') }}
+      {% for r in preflight_results -%}
+      {{ '%-6s  %-22s  %s' | format(r.status, r.check, r.detail) }}
+      {% endfor -%}
+      {%- set preflight_results_pass = preflight_results | selectattr('status', 'equalto', 'PASS') | list | length %}
+      {%- set preflight_results_warn = preflight_results | selectattr('status', 'equalto', 'WARN') | list | length %}
+      {%- set preflight_results_fail = preflight_results | selectattr('status', 'equalto', 'FAIL') | list | length %}
+      PASS={{ preflight_results_pass }}  WARN={{ preflight_results_warn }}  FAIL={{ preflight_results_fail }}
+
+- name: Fail when a required preflight check failed
+  tags: [preflight, preflight_network, preflight_services, preflight_wheels, preflight_disk, preflight_metal_ui]
+  ansible.builtin.fail:
+    msg: |-
+      {{ preflight_results | selectattr('status', 'equalto', 'FAIL') | map(attribute='check') | list | join(', ') }}
+      failed. See the preflight summary above. Set preflight_strict=false to report without failing.
+  when:
+    - preflight_strict | bool
+    - (preflight_results | selectattr('status', 'equalto', 'FAIL') | list | length) > 0

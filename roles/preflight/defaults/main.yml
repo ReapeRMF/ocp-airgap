@@ -1,0 +1,56 @@
+---
+# preflight role defaults. Every input is prefixed preflight_ so the role can be
+# copied out and used on its own. Values that the rest of the bastion already
+# sets (bastion_ip, pxe_subnet, offline_wheel_dir) are reused when present, so an
+# existing inventory needs no new variables.
+
+# --- Inputs checked by the network checks ---
+# Address clients use to reach the bastion. Falls back to the inventory value
+# bastion_ip, then to this host's primary IPv4 address.
+preflight_bastion_ip: "{{ bastion_ip | default(ansible_default_ipv4.address | default('')) }}"
+# Provisioning subnet in CIDR form. Falls back to the inventory value pxe_subnet.
+# Empty means "not set": the check reports WARN instead of failing.
+preflight_pxe_subnet: "{{ pxe_subnet | default('') }}"
+# Warn when bastion_ip is not assigned to any interface on this host.
+preflight_require_local_bastion_ip: true
+
+# --- Offline Python wheels ---
+preflight_offline_wheel_dir: "{{ offline_wheel_dir | default('/opt/offline-artifacts/wheels') }}"
+# Fewer wheels than this is a WARN.
+preflight_min_wheels: 1
+
+# --- Free disk space ---
+preflight_disk_paths:
+  - /var/www
+  - /var/lib
+  - /opt
+# Minimum free space, in GiB, on the filesystem that holds each path.
+preflight_disk_min_free_gib: 10
+
+# --- ocp-metal-ui (optional component, off by default) ---
+# ocp-airgap works standalone without ocp-metal-ui, so this check is off unless
+# you turn it on. The default URL is the loopback health endpoint of the UI,
+# which serves HTTPS on port 3003.
+preflight_metal_ui_url: "https://127.0.0.1:3003/api/v1/health"
+# The UI uses a certificate issued for its own hostname, so certificate checks
+# are off by default for the loopback probe. Set true with a CA bundle when the
+# certificate should be verified.
+preflight_metal_ui_validate_certs: false
+preflight_metal_ui_ca_path: ""
+preflight_metal_ui_timeout: 5
+
+# --- Optional-check switches ---
+preflight_check_network: true
+preflight_check_firewalld: true
+preflight_check_httpd: true
+preflight_check_offline_wheels: true
+preflight_check_disk: true
+preflight_check_metal_ui: false
+
+# --- Reporting ---
+# false (default): run every enabled check, then print one summary table.
+# true: stop at the first FAIL.
+preflight_fail_fast: false
+# true (default): fail the play at the end when any check is FAIL.
+# false: always print the summary and finish successfully.
+preflight_strict: true

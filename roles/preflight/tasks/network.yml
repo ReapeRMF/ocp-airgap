@@ -1,0 +1,78 @@
+---
+# Format checks for the two network inputs. Nothing is contacted or changed.
+# The regexes accept IPv4 only, which is what the bastion roles use.
+- name: Evaluate bastion_ip and pxe_subnet
+  tags: [preflight, preflight_network]
+  ansible.builtin.set_fact:
+    preflight_ipv4_re: '^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$'
+    preflight_checked_bastion_ip: "{{ preflight_bastion_ip | string | trim }}"
+    preflight_checked_pxe_subnet: "{{ preflight_pxe_subnet | string | trim }}"
+
+- name: Decide the bastion_ip result
+  tags: [preflight, preflight_network]
+  ansible.builtin.set_fact:
+    preflight_bastion_ip_status: |-
+      {%- if preflight_checked_bastion_ip | length == 0 -%}FAIL
+      {%- elif not (preflight_checked_bastion_ip is match(preflight_ipv4_re)) -%}FAIL
+      {%- elif preflight_checked_bastion_ip is match('^192\.0\.2\.') -%}WARN
+      {%- elif (preflight_require_local_bastion_ip | bool)
+               and preflight_checked_bastion_ip not in (ansible_all_ipv4_addresses | default([]))
+               -%}WARN
+      {%- else -%}PASS{%- endif -%}
+    preflight_bastion_ip_detail: |-
+      {%- if preflight_checked_bastion_ip | length == 0 -%}not set and no primary IPv4 address detected; set bastion_ip in inventory
+      {%- elif not (preflight_checked_bastion_ip is match(preflight_ipv4_re)) -%}{{ preflight_checked_bastion_ip }} is not a valid IPv4 address
+      {%- elif preflight_checked_bastion_ip is match('^192\.0\.2\.') -%}{{ preflight_checked_bastion_ip }} is TEST-NET (RFC 5737); set the real bastion_ip
+      {%- elif (preflight_require_local_bastion_ip | bool)
+               and preflight_checked_bastion_ip not in (ansible_all_ipv4_addresses | default([]))
+               -%}{{ preflight_checked_bastion_ip }} is not on any local interface
+      {%- else -%}{{ preflight_checked_bastion_ip }} is a valid IPv4 address on this host{%- endif -%}
+
+- name: Record the bastion_ip result
+  tags: [preflight, preflight_network]
+  ansible.builtin.include_tasks:
+    file: record.yml
+    apply:
+      tags: [preflight, preflight_network]
+  vars:
+    preflight_result_check: bastion_ip
+    preflight_result_status: "{{ preflight_bastion_ip_status | trim }}"
+    preflight_result_detail: "{{ preflight_bastion_ip_detail | trim }}"
+
+- name: Split pxe_subnet into address and prefix
+  tags: [preflight, preflight_network]
+  ansible.builtin.set_fact:
+    preflight_subnet_parts: "{{ preflight_checked_pxe_subnet.split('/') }}"
+
+- name: Decide the pxe_subnet result
+  tags: [preflight, preflight_network]
+  ansible.builtin.set_fact:
+    preflight_pxe_subnet_valid: |-
+      {{ (preflight_subnet_parts | length == 2)
+         and (preflight_subnet_parts[0] is match(preflight_ipv4_re))
+         and (preflight_subnet_parts[1] is match('^([0-9]|[12][0-9]|3[0-2])$')) }}
+
+- name: Classify the pxe_subnet result
+  tags: [preflight, preflight_network]
+  ansible.builtin.set_fact:
+    preflight_pxe_subnet_status: |-
+      {%- if preflight_checked_pxe_subnet | length == 0 -%}WARN
+      {%- elif not (preflight_pxe_subnet_valid | trim | bool) -%}FAIL
+      {%- elif preflight_checked_pxe_subnet is match('^192\.0\.2\.') -%}WARN
+      {%- else -%}PASS{%- endif -%}
+    preflight_pxe_subnet_detail: |-
+      {%- if preflight_checked_pxe_subnet | length == 0 -%}not set; set pxe_subnet in inventory before deploying the boot menu
+      {%- elif not (preflight_pxe_subnet_valid | trim | bool) -%}{{ preflight_checked_pxe_subnet }} is not a valid IPv4 CIDR (expected form 192.0.2.0/24)
+      {%- elif preflight_checked_pxe_subnet is match('^192\.0\.2\.') -%}{{ preflight_checked_pxe_subnet }} is in TEST-NET (RFC 5737); set the real subnet
+      {%- else -%}{{ preflight_checked_pxe_subnet }} is a valid IPv4 CIDR{%- endif -%}
+
+- name: Record the pxe_subnet result
+  tags: [preflight, preflight_network]
+  ansible.builtin.include_tasks:
+    file: record.yml
+    apply:
+      tags: [preflight, preflight_network]
+  vars:
+    preflight_result_check: pxe_subnet
+    preflight_result_status: "{{ preflight_pxe_subnet_status | trim }}"
+    preflight_result_detail: "{{ preflight_pxe_subnet_detail | trim }}"

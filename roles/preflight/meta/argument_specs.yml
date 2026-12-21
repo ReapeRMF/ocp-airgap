@@ -1,0 +1,92 @@
+---
+# Validated by Ansible when the role runs through roles: or include_role.
+argument_specs:
+  main:
+    short_description: Read-only readiness checks for an air-gapped discovery bastion
+    description:
+      - Runs read-only checks and prints one PASS / WARN / FAIL summary.
+      - Never installs, writes, or changes anything on the host.
+    options:
+      preflight_bastion_ip:
+        type: str
+        default: "{{ bastion_ip | default(ansible_default_ipv4.address | default('')) }}"
+        description:
+          - IPv4 address clients use to reach the bastion.
+          - Defaults to the inventory value bastion_ip, then to this host's primary IPv4 address.
+      preflight_pxe_subnet:
+        type: str
+        default: "{{ pxe_subnet | default('') }}"
+        description:
+          - Provisioning subnet in CIDR form, for example 192.0.2.0/24 (TEST-NET, RFC 5737).
+          - Defaults to the inventory value pxe_subnet. Empty reports WARN.
+      preflight_require_local_bastion_ip:
+        type: bool
+        default: true
+        description: Warn when preflight_bastion_ip is not assigned to an interface on this host.
+      preflight_offline_wheel_dir:
+        type: path
+        default: "{{ offline_wheel_dir | default('/opt/offline-artifacts/wheels') }}"
+        description: Directory that holds pre-downloaded Python wheels for offline installs.
+      preflight_min_wheels:
+        type: int
+        default: 1
+        description: Minimum number of .whl files expected in preflight_offline_wheel_dir. Fewer is a WARN.
+      preflight_disk_paths:
+        type: list
+        elements: path
+        default: [/var/www, /var/lib, /opt]
+        description: Paths whose filesystems are checked for free space. A missing path is checked on its nearest existing parent.
+      preflight_disk_min_free_gib:
+        type: float
+        default: 10
+        description: Minimum free space, in GiB, required on each checked filesystem.
+      preflight_metal_ui_url:
+        type: str
+        default: "https://127.0.0.1:3003/api/v1/health"
+        description: Health endpoint of ocp-metal-ui, used only when preflight_check_metal_ui is true.
+      preflight_metal_ui_validate_certs:
+        type: bool
+        default: false
+        description: Verify the TLS certificate of preflight_metal_ui_url.
+      preflight_metal_ui_ca_path:
+        type: str
+        default: ""
+        description: CA bundle used when preflight_metal_ui_validate_certs is true. Empty uses the system trust store.
+      preflight_metal_ui_timeout:
+        type: int
+        default: 5
+        description: Seconds to wait for the ocp-metal-ui health endpoint.
+      preflight_check_network:
+        type: bool
+        default: true
+        description: Check the format of preflight_bastion_ip and preflight_pxe_subnet.
+      preflight_check_firewalld:
+        type: bool
+        default: true
+        description: Check that firewalld is installed, running, and enabled.
+      preflight_check_httpd:
+        type: bool
+        default: true
+        description: Check that httpd is installed, running, and enabled.
+      preflight_check_offline_wheels:
+        type: bool
+        default: true
+        description: Check that the offline wheels directory exists and count its .whl files.
+      preflight_check_disk:
+        type: bool
+        default: true
+        description: Check free disk space on preflight_disk_paths.
+      preflight_check_metal_ui:
+        type: bool
+        default: false
+        description:
+          - Optional component. Probe the ocp-metal-ui health endpoint.
+          - Off by default so a standalone ocp-airgap bastion without the UI passes.
+      preflight_fail_fast:
+        type: bool
+        default: false
+        description: Stop at the first FAIL. When false, every enabled check runs and the summary lists all results.
+      preflight_strict:
+        type: bool
+        default: true
+        description: Fail the play at the end when any check is FAIL. When false, the summary is printed and the play succeeds.

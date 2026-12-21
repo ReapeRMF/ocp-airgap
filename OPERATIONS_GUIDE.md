@@ -141,6 +141,12 @@ A server whose report still exists gets HTTP 409 on its next enroll, so remove a
 
 ## 5. Diagnostics & Troubleshooting
 
+Before troubleshooting a single symptom, run the read-only checks. `roles/preflight` checks bastion readiness (network inputs, firewalld, httpd, offline wheels, disk space) and prints one PASS / WARN / FAIL summary. `playbooks/pipeline_status.yml` reports every pipeline stage, from bastion services and PXE discovery to collector reports, ocp-metal-ui, and install readiness. Neither changes the host:
+```bash
+ansible-playbook -i environments/dev/hosts roles/preflight/tests/test.yml --ask-become-pass
+ansible-playbook -i environments/dev/hosts playbooks/pipeline_status.yml --ask-become-pass
+```
+
 > **Operational Warning on SELinux:**
 > If you are running SELinux in `Enforcing` mode, Apache (`httpd`) might be blocked from reading your dynamic next-boot directory or Gunicorn might be blocked from writing to `/var/www/html/nextboot/`.
 > Check your security context logs using: `sudo sealert -a /var/log/audit/audit.log`
@@ -152,6 +158,10 @@ A server whose report still exists gets HTTP 409 on its next enroll, so remove a
 * **Correction:** Ensure the template has exactly `#!ipxe` (no forward slash) as its first line, and redeploy the menu using:
 ```bash
 ansible-playbook -i environments/dev/hosts playbooks/build_and_deploy_discovery_image.yml --ask-become-pass
+```
+If the discovery image is already built and only `boot.ipxe` needs to be re-rendered, add `--tags hw_discovery_menu` to redeploy just the menu without rebuilding the IPA image:
+```bash
+ansible-playbook -i environments/dev/hosts playbooks/build_and_deploy_discovery_image.yml --tags hw_discovery_menu --ask-become-pass
 ```
 (In integrated mode, re-run the pipeline step that deploys the iPXE menu through `roles/hw_discovery` instead.)
 

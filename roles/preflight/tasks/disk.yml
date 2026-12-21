@@ -1,0 +1,25 @@
+---
+# Free space on the filesystem that holds each path in preflight_disk_paths.
+# df only reads. It runs in --check mode too.
+- name: Check free disk space on each preflight path
+  tags: [preflight, preflight_disk]
+  ansible.builtin.command:
+    argv: [df, -Pk, "{{ item }}"]
+  loop: "{{ preflight_disk_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: preflight_disk_df
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Record the disk space result for each preflight path
+  tags: [preflight, preflight_disk]
+  ansible.builtin.include_tasks:
+    file: disk_result.yml
+    apply:
+      tags: [preflight, preflight_disk]
+  loop: "{{ preflight_disk_df.results }}"
+  loop_control:
+    loop_var: preflight_disk_item
+    label: "{{ preflight_disk_item.item }}"
