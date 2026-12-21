@@ -6,6 +6,7 @@ This repository automates a small, stateless hardware discovery setup for bare-m
 
 - [Two ways to use this repository](#two-ways-to-use-this-repository)
 - [Repository layout](#repository-layout)
+- [Ansible collection (reapermf.ocp_discovery)](#ansible-collection-reapermfocp_discovery)
 - [Quick start (standalone)](#quick-start-standalone)
 - [Variables and inventory overview](#variables-and-inventory-overview)
 - [Optional-component matrix](#optional-component-matrix)
@@ -61,6 +62,52 @@ OPERATIONS_GUIDE.md         # bastion operations and troubleshooting
 ```
 
 Variables live in role `defaults/` or in the inventory (`environments/<env>/group_vars/`), and tests live under `roles/<role>/tests/`.
+
+## Ansible collection (reapermf.ocp_discovery)
+
+The repository root is also the root of the Ansible collection `reapermf.ocp_discovery` (`galaxy.yml`, `meta/runtime.yml`, `changelogs/changelog.yaml`). The roles stay in `roles/`, so nothing is copied and every `ansible-playbook playbooks/...` run keeps working with the short role names. The collection ships `hw_collector`, `hw_discovery`, and `preflight`, plus their tests under `roles/<role>/tests/`. Repository-only files (`playbooks/`, `environments/`, `docs/`, `OPERATIONS_GUIDE.md`, CI and lint configuration) are left out through `build_ignore` in `galaxy.yml`.
+
+Build and install the collection:
+
+```bash
+ansible-galaxy collection build --output-path /tmp/ocp-discovery-dist
+ansible-galaxy collection install /tmp/ocp-discovery-dist/reapermf-ocp_discovery-1.0.0.tar.gz
+```
+
+Install straight from git at a tag or commit, without building first:
+
+```bash
+ansible-galaxy collection install "git+https://github.com/ReapeRMF/ocp-airgap.git,<tag-or-commit>"
+```
+
+Pin it in a consumer's `requirements.yml`, for example in `build-the-builder` or for standalone use. Use a release tag, or a commit for an exact pin:
+
+```yaml
+---
+collections:
+  - name: https://github.com/ReapeRMF/ocp-airgap.git
+    type: git
+    version: <tag-or-commit>
+  - name: community.general
+    version: "11.4.10"
+  - name: ansible.posix
+    version: "2.1.0"
+```
+
+Then call the roles by their fully qualified names:
+
+```yaml
+---
+- name: Discovery bastion from the installed collection
+  hosts: localhost
+  connection: local
+  roles:
+    - role: reapermf.ocp_discovery.preflight
+    - role: reapermf.ocp_discovery.hw_collector
+    - role: reapermf.ocp_discovery.hw_discovery
+```
+
+`hw_discovery` depends on `hw_collector`: the boot menu deploy and in-band probing run `hw_collector` `tasks_from: token.yml`. `roles/hw_discovery/tasks/resolve_collector_role.yml` picks `reapermf.ocp_discovery.hw_collector` when the role runs from the installed collection, and `hw_collector` when it runs from the repository `roles/` directory. It stops with a clear message if `hw_collector` is missing next to `hw_discovery`. The collection declares its collection dependencies (`community.general`, `ansible.posix`) in `galaxy.yml`, matching `requirements.yml`. `roles/preflight/tests/test_collection_packaging.py` builds and installs the collection and runs all three roles both by short name and by fully qualified name.
 
 ## Quick start (standalone)
 

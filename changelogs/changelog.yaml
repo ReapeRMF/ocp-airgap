@@ -1,0 +1,15 @@
+---
+# Changelog of the reapermf.ocp_discovery collection.
+releases:
+  1.0.0:
+    release_date: "2026-12-21"
+    changes:
+      release_summary: >-
+        First release. Packages the hw_collector, hw_discovery, and preflight
+        roles from the repository root without moving any files.
+      major_changes:
+        - Package roles/hw_collector, roles/hw_discovery, and roles/preflight as reapermf.ocp_discovery 1.0.0.
+        - >-
+          hw_discovery resolves hw_collector (token.yml) by collection name when
+          loaded from the installed collection, and by short name from the
+          repository roles/ directory.

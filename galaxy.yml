@@ -1,0 +1,51 @@
+---
+# The repository root is the collection root. The roles stay in roles/, so
+# every existing "ansible-playbook playbooks/..." run keeps working unchanged,
+# and the same files build the versioned collection reapermf.ocp_discovery.
+namespace: reapermf
+name: ocp_discovery
+version: 1.0.0
+readme: README.md
+authors:
+  - ReapeRMF
+description: >-
+  Hardware discovery bastion roles (hw_collector, hw_discovery, preflight)
+  for air-gapped OpenShift builds
+license:
+  - MIT-0
+tags:
+  - infrastructure
+  - linux
+  - tools
+repository: https://github.com/ReapeRMF/ocp-airgap
+issues: https://github.com/ReapeRMF/ocp-airgap/issues
+
+# Same pins as requirements.yml: community.general.modprobe (hw_discovery)
+# and ansible.posix.firewalld (hw_collector).
+dependencies:
+  community.general: ">=11.4.10,<12.0.0"
+  ansible.posix: ">=2.1.0"
+
+# Repository-only files stay out of the collection tarball. The role sources
+# and their tests (roles/<role>/tests/) ship with the collection.
+build_ignore:
+  - .git
+  - .github
+  - .gitignore
+  - .gitattributes
+  - .ansible-lint
+  - .ansible-lint-ignore
+  - .yamllint
+  - .pytest_cache
+  - .ruff_cache
+  - ansible.cfg
+  - environments
+  - playbooks
+  - docs
+  - OPERATIONS_GUIDE.md
+  - requirements-ci.txt
+  - requirements-test.txt
+  - "*.tar.gz"
+  - "*.retry"
+  - __pycache__
+  - "*.pyc"

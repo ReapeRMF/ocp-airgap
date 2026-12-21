@@ -110,12 +110,19 @@
 
     # A fresh host has no token file until this runs. Skip it when the
     # token was passed in, so we do not read the file as the wrong user.
+    - name: Find the hw_collector role that provides the tokens
+      tags:
+        - hw_discovery
+        - hw_discovery_inband
+      ansible.builtin.include_tasks: resolve_collector_role.yml
+      when: collector_auth_token | default('') | length == 0
+
     - name: Ensure collector tokens exist before in-band collection
       tags:
         - hw_discovery
         - hw_discovery_inband
       ansible.builtin.include_role:
-        name: hw_collector
+        name: "{{ hw_discovery_collector_role }}"
         tasks_from: token.yml
         apply:
           become: true

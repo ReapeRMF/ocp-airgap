@@ -247,20 +247,40 @@
 # Rebuild only when asked, when the published image is missing, or when the
 # generated element (which bakes in bastion_ip and collector_port) changed
 # since the last build. The stamp is the element file's checksum, written
-# after a successful publish.
-- name: Check the published discovery image
+# after a successful publish. Each file is checked by its own task, so the
+# decision below refers to files by name rather than by loop position.
+- name: Check the published discovery kernel
   tags:
     - hw_discovery
     - hw_discovery_image
   ansible.builtin.stat:
-    path: "{{ item }}"
+    path: "{{ ipa_output_dir }}/vmlinuz"
+  register: hw_discovery_published_kernel
+
+- name: Check the published discovery initramfs
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.stat:
+    path: "{{ ipa_output_dir }}/initrd.img"
+  register: hw_discovery_published_initrd
+
+- name: Check the generated discovery element
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.stat:
+    path: "{{ hw_discovery_build_cache }}/dib-build/elements/hw-discovery/install.d/99-hw-discovery"
     checksum_algorithm: sha256
-  loop:
-    - "{{ ipa_output_dir }}/vmlinuz"
-    - "{{ ipa_output_dir }}/initrd.img"
-    - "{{ hw_discovery_build_cache }}/dib-build/elements/hw-discovery/install.d/99-hw-discovery"
-    - "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
-  register: hw_discovery_build_state
+  register: hw_discovery_generated_element
+
+- name: Check the discovery image build stamp
+  tags:
+    - hw_discovery
+    - hw_discovery_image
+  ansible.builtin.stat:
+    path: "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
+  register: hw_discovery_build_stamp_file
 
 - name: Read the stamp of the last successful discovery image build
   tags:
@@ -269,7 +289,7 @@
   ansible.builtin.slurp:
     src: "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
   register: hw_discovery_build_stamp
-  when: hw_discovery_build_state.results[3].stat.exists | bool
+  when: hw_discovery_build_stamp_file.stat.exists | bool
 
 - name: Decide whether the discovery image must be rebuilt
   tags:
@@ -279,11 +299,11 @@
     hw_discovery_rebuild_needed: >-
       {{
         (hw_discovery_force_rebuild | bool)
-        or not (hw_discovery_build_state.results[0].stat.exists | bool)
-        or not (hw_discovery_build_state.results[1].stat.exists | bool)
-        or not (hw_discovery_build_state.results[3].stat.exists | bool)
+        or not (hw_discovery_published_kernel.stat.exists | bool)
+        or not (hw_discovery_published_initrd.stat.exists | bool)
+        or not (hw_discovery_build_stamp_file.stat.exists | bool)
         or ((hw_discovery_build_stamp.content | default('') | b64decode | trim)
-            != (hw_discovery_build_state.results[2].stat.checksum | default('missing')))
+            != (hw_discovery_generated_element.stat.checksum | default('missing')))
       }}
 
 - name: Report that the published discovery image is current
@@ -366,6 +386,7 @@
       or (hw_discovery_ipa_artifacts.results | default([])
           | selectattr('stat.exists', 'defined')
           | selectattr('stat.exists') | list | length == 2)
+  register: hw_discovery_publish
 
 - name: Record the element checksum of the published discovery image
   tags:
@@ -373,12 +394,18 @@
     - hw_discovery_image
   ansible.builtin.copy:
     dest: "{{ hw_discovery_build_cache }}/.hw-discovery-element.sha256"
-    content: "{{ hw_discovery_build_state.results[2].stat.checksum }}\n"
+    content: "{{ hw_discovery_generated_element.stat.checksum }}\n"
     mode: "0644"
   become: true
+  # Only stamp a build whose kernel and initramfs were both published, so a
+  # failed or skipped publish is retried on the next run.
   when:
     - hw_discovery_rebuild_needed | bool
     - not (ansible_check_mode | bool)
+    - hw_discovery_publish is succeeded
+    - >-
+      (hw_discovery_publish.results | default([])
+       | rejectattr('skipped', 'defined') | list | length) == 2
 
 # FIXED: Automatically re-renders and updates your active iPXE boot menu configuration immediately
 - name: Automatically deploy/refresh iPXE boot menu to match new image paths
