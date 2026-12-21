@@ -2,6 +2,19 @@
 
 This repository automates a small, stateless hardware discovery setup for bare-metal servers. It builds a CentOS Stream 9 Ironic Python Agent (IPA) discovery image, serves it over PXE/iPXE from a bastion, and runs a token-protected Gunicorn/Flask collector that stores each server's hardware report and writes a per-server next-boot iPXE script. Use it on its own (standalone mode) or take only the reusable roles into a larger air-gapped builder pipeline (integrated mode). This repository does not configure DHCP or TFTP; a DHCP service on the bastion is managed outside these playbooks.
 
+## Contents
+
+- [Two ways to use this repository](#two-ways-to-use-this-repository)
+- [Repository layout](#repository-layout)
+- [Quick start (standalone)](#quick-start-standalone)
+- [Variables and inventory overview](#variables-and-inventory-overview)
+- [Optional-component matrix](#optional-component-matrix)
+- [Examples](#examples)
+- [How discovery flows](#how-discovery-flows)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security) and [CI](#ci)
+- Operations details: [`OPERATIONS_GUIDE.md`](OPERATIONS_GUIDE.md)
+
 ## Two ways to use this repository
 
 | Mode | When | What you run from this repository |
@@ -50,6 +63,8 @@ Variables live in role `defaults/` or in the inventory (`environments/<env>/grou
 
 ## Quick start (standalone)
 
+You need two machines: an **online host** with internet access (steps 1-3) and the **air-gapped bastion** (steps 4-6). Both need Ansible (`ansible-core` 2.16 or newer, matching the pinned collections) and a checkout of this repository. Run every command from the repository root.
+
 1. Install the pinned collections:
    ```bash
    ansible-galaxy collection install -r requirements.yml
@@ -60,11 +75,11 @@ Variables live in role `defaults/` or in the inventory (`environments/<env>/grou
    ansible-playbook playbooks/seed_airgap_bundle.yml -e seed_staging_dir="$HOME/airgap_shipment"
    ```
    This writes `airgap_bundle.tar.gz`, `airgap_bundle.tar.gz.sha256`, and `airgap_sha256sums.sha256` in the repository root. Carry the digest in `airgap_sha256sums.sha256` separately from the tarball.
-4. Copy the tarball, its checksum, and the digest to the air-gapped bastion. Check the tarball, extract it to `~/ansible/airgap_payload` (the path `deploy_airgap_bastion.yml` reads), and deploy:
+4. Copy the tarball, its checksum, the digest, and this repository to the air-gapped bastion. Check the tarball, extract it to `~/ansible/airgap_payload` (the path `deploy_airgap_bastion.yml` reads), and deploy:
    ```bash
    sha256sum -c airgap_bundle.tar.gz.sha256
    mkdir -p ~/ansible/airgap_payload && tar -xzf airgap_bundle.tar.gz -C ~/ansible/airgap_payload
-   ansible-playbook playbooks/deploy_airgap_bastion.yml \
+   ansible-playbook playbooks/deploy_airgap_bastion.yml --ask-become-pass \
      -e airgap_sha256sums_digest=<hex-from-airgap_sha256sums.sha256>
    ```
 5. Install the collector, then build the discovery image:
@@ -106,7 +121,7 @@ Full per-role lists are in `roles/hw_collector/defaults/main.yml` and `roles/hw_
 | IPA discovery image build inside `hw_discovery` | `build_ipa_image` | `false` | No image is built. `build_and_deploy_discovery_image.yml` builds it directly, or an external pipeline supplies its own image. |
 | In-band live probing | `inband_discovery` | `false` | The host running the role is not probed. |
 | Online bundle seeding and offline bastion staging | run the seed and deploy playbooks | standalone only | An external pipeline provides packages, collections, and iPXE binaries instead. |
-| Collector firewalld limit | `collector_skip_firewalld` | `false` | Setup fails if firewalld is inactive, unless the flag is `true`. The port is then not limited to `pxe_subnet`. |
+| Collector firewalld limit | `collector_skip_firewalld` | `false` | The limit is still applied whenever firewalld is active. The flag only matters when firewalld is inactive: setup then fails unless the flag is `true`, in which case the collector port is not limited to `pxe_subnet`. |
 | RPM signature checks | `airgap_disable_gpg_check` | `false` | RPMs install without signature checks. Use only when the pinned keys cannot be imported. |
 | iPXE checksum verification | `allow_unverified_ipxe` | unset (`false`) | Rolling iPXE binaries are accepted without a checksum. |
 
