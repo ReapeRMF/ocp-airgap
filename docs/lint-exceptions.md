@@ -84,7 +84,7 @@ ansible-playbook playbooks/seed_airgap_bundle.yml \
 
 ### Hardcoded path, not a credential
 
-`seed_airgap_bundle.yml` still defaults `staging_dir` to `/home/dstratfo/airgap_shipment`. Override with `-e seed_staging_dir=...`. No passwords, tokens, or API keys are committed. gitleaks covers that in CI.
+`seed_airgap_bundle.yml` still defaults `staging_dir` to `/home/<user>/airgap_shipment`. Override with `-e seed_staging_dir=...`. No passwords, tokens, or API keys are committed. gitleaks covers that in CI.
 
 `ansible.cfg` sets `host_key_checking = False`. Left unchanged. The discovery plays are localhost, but `hw_process_discovered.yml` does not force `connection: local`.
 
