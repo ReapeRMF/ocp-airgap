@@ -4,13 +4,19 @@
   connection: local
   become: true
   gather_facts: true
-  vars_files:
-    - "{{ playbook_dir }}/../vars/rpm_gpg_keys.yml"
-
   vars:
     # Resolve the running user's actual home directory before privilege escalation
     real_user_home: "{{ lookup('env', 'HOME') }}"
     airgap_staging_dir: "{{ real_user_home }}/ansible/airgap_payload"
+
+    # Primary-key fingerprints from "gpg --with-colons" output.
+    # GnuPG prints the "fpr" record of a primary key after its "pub" record,
+    # with any "rvk" (designated revoker) records in between, and prints each
+    # subkey's "fpr" after its "sub" record. So take the first "fpr" after a
+    # "pub" line, but never cross into the next key record (pub/sec/sub/ssb).
+    # Field 10 of the "fpr" record is the fingerprint. Secret-key records
+    # ("sec") are ignored, as before.
+    rpm_gpg_primary_fpr_regex: '(?m)^pub:[^\n]*\n(?:(?!(?:pub|sec|sub|ssb):)[^\n]*\n)*?fpr:(?:[^:\n]*:){8}([0-9A-Fa-f]+):'
 
   tasks:
     - name: Validate that local staging folder exists
@@ -154,12 +160,16 @@
           so the bastion can verify RPM signatures.
 
     - name: Fingerprint bundled RPM signing keys
-      ansible.builtin.shell:
-        cmd: |
-          set -euo pipefail
-          gpg --batch --with-colons --import-options show-only --import "{{ item.path }}" \
-            | awk -f "{{ playbook_dir }}/../scripts/primary-fpr.awk"
-        executable: /bin/bash
+      # Read-only listing; show-only never imports the key into a keyring.
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --batch
+          - --with-colons
+          - --import-options
+          - show-only
+          - --import
+          - "{{ item.path }}"
       register: deploy_gpg_fpr
       changed_when: false
       loop: "{{ deploy_gpg_keys.files }}"
@@ -167,12 +177,12 @@
     - name: Require each bundled key file to hold exactly one pinned key
       ansible.builtin.assert:
         that:
-          - item.stdout_lines | length == 1
-          - item.stdout_lines[0] in rpm_gpg_key_fingerprints
+          - (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list) | length == 1
+          - (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list)[0] in rpm_gpg_key_fingerprints
         fail_msg: >-
-          {{ item.item.path | basename }} has fingerprints {{ item.stdout_lines }}.
+          {{ item.item.path | basename }} has fingerprints {{ (item.stdout | regex_findall(rpm_gpg_primary_fpr_regex) | map('upper') | list) }}.
           Each file must contain exactly one key, and that key must be listed
-          in vars/rpm_gpg_keys.yml.
+          in the inventory (environments/dev/group_vars/all.yml).
       loop: "{{ deploy_gpg_fpr.results }}"
 
     - name: Import pinned RPM signing keys

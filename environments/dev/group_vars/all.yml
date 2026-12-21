@@ -22,3 +22,26 @@ bastion_ip: "192.168.1.185"   # Your current IP
 # RPM installs verify signatures with the keys shipped in the bundle.
 # Pass -e airgap_disable_gpg_check=true only when those keys cannot be imported.
 airgap_disable_gpg_check: false
+
+# Pinned RPM signing keys and iPXE downloads. These used to live in the
+# top-level vars/ directory. They are inventory data so each environment can
+# pin its own keys and checksums. ansible.cfg defaults the inventory to
+# environments/dev/hosts, so they load even without -i.
+
+# Primary fingerprints of RPM keys that may be copied into the bundle
+# and imported on the bastion. 40 hex characters, uppercase, no spaces.
+# Any other key found on the online host is left behind.
+#
+# CentOS (CentOS Official Signing Key) <security@centos.org>
+# https://www.centos.org/keys/RPM-GPG-KEY-CentOS-Official
+# checked 2026-11-21.
+rpm_gpg_key_fingerprints:
+  - "99DB70FAE1D7CE227FB6488205B555B38483C65D"
+
+# SHA256 of the boot.ipxe.org builds fetched on 2026-11-19.
+# Those URLs are rolling. When upstream changes, seed fails until these
+# checksums are updated. Pass -e allow_unverified_ipxe=true only to bypass.
+ipxe_pxe_url: "https://boot.ipxe.org/ipxe.pxe"
+ipxe_efi_url: "https://boot.ipxe.org/x86_64-efi/snponly.efi"
+ipxe_pxe_checksum: "sha256:8f2390b276a0c46906d1f540daa059607c9ae651519a6f83db4ccce208905ce3"
+ipxe_efi_checksum: "sha256:1ae3d72db3c5c0a3e45e34b7bab3d261d69b8f46593f82e1dc99dd5105f1f71f"
