@@ -14,6 +14,8 @@
 >
 > 4. Open [`docs/FIELD_HANDBOOK.md`](docs/FIELD_HANDBOOK.md), the beginner-friendly **Operator & Field Handbook**. It walks you step by step, in plain English, from a prepared USB drive to discovered bare-metal servers and a running OpenShift cluster, with no internet required.
 >
+> **Both boot paths work.** If your servers have working iLO/iDRAC management controllers (BMCs), the pipeline can boot them for you automatically over Redfish virtual media. If the iLO/iDRAC is missing, locked, or broken, leave the BMC fields blank and boot each server yourself from the network (PXE/iPXE) or from a USB stick written from `agent.x86_64.iso`. See [No Working iLO / iDRAC?](docs/FIELD_HANDBOOK.md#no-working-ilo--idrac-manual--pxe-only-path) in the Field Handbook.
+>
 > If you already use Git, you can clone the repository instead:
 >
 > ```bash

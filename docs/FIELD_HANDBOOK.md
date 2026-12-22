@@ -171,6 +171,8 @@ When both return cleanly and the Web UI loads in your browser, **everything is g
 
 Now let your physical servers introduce themselves automatically.
 
+> **Working iLO/iDRAC or not, both paths work.** Servers normally discover themselves by network boot (PXE), which needs no iLO at all. If a server has a working iLO/iDRAC, you can also discover it through Redfish (Option A below) or Redfish virtual media (Option B below). If the iLO/iDRAC is missing, locked, or broken, leave the BMC fields blank and use PXE/iPXE or a USB stick: see [No Working iLO / iDRAC?](#no-working-ilo--idrac-manual--pxe-only-path).
+
 ### Checklist
 
 1. **Confirm cabling:** Make sure each target bare-metal server has its provisioning network port plugged into the same switch/VLAN as the Bastion.
@@ -202,6 +204,10 @@ If a particular server cannot PXE boot on your network, you have two built-in fa
 ## Step 4: Configure & Launch the OpenShift Install
 
 Once all of your target servers appear on the **Discovered Nodes** page, you are ready to assign roles and build the cluster.
+
+> **Two ways to boot the servers for install. Both work.**
+> - **Working iLO/iDRAC:** fill in each node's BMC address and credentials, and the Bastion boots the servers for you through Redfish virtual media.
+> - **No working iLO/iDRAC:** leave the BMC fields blank. When the install starts, boot each server yourself from the network (PXE/iPXE) or from a USB stick written from `agent.x86_64.iso`. Step-by-step: [No Working iLO / iDRAC?](#no-working-ilo--idrac-manual--pxe-only-path).
 
 ### Checklist
 
