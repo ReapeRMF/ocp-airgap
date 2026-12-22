@@ -13,9 +13,10 @@
 4. [Step 2: Check That Everything Is Green](#step-2-check-that-everything-is-green)
 5. [Step 3: Discover Your Bare-Metal Servers](#step-3-discover-your-bare-metal-servers)
 6. [Step 4: Configure & Launch the OpenShift Install](#step-4-configure--launch-the-openshift-install)
-7. [Key URLs & Ports Reference](#key-urls--ports-reference)
-8. [Glossary in Plain English](#glossary-in-plain-english)
-9. ["If You See X, Do Y" Recovery Cards](#if-you-see-x-do-y-recovery-cards)
+7. [No Working iLO / iDRAC? (Manual / PXE-Only Path)](#no-working-ilo--idrac-manual--pxe-only-path)
+8. [Key URLs & Ports Reference](#key-urls--ports-reference)
+9. [Glossary in Plain English](#glossary-in-plain-english)
+10. ["If You See X, Do Y" Recovery Cards](#if-you-see-x-do-y-recovery-cards)
 
 ---
 
@@ -185,7 +186,7 @@ Now let your physical servers introduce themselves automatically.
 
 ### Alternative Discovery Methods (If PXE Is Unavailable on a Server)
 
-If a particular server cannot PXE boot on your network, you have two built-in fallbacks:
+If a particular server cannot PXE boot on your network, you have two built-in fallbacks. Both use the server's iLO/iDRAC and are **optional**; with no working iLO, see [No Working iLO / iDRAC?](#no-working-ilo--idrac-manual--pxe-only-path).
 
 - **Option A — Built-In BMC / Redfish Pull (Right in the Web UI):**  
   In the Web UI, open **BMC Profiles**, enter the server's out-of-band management HTTPS address (Dell iDRAC, HPE iLO, Supermicro, or other Redfish BMC, e.g., `https://192.0.2.51`), and click retrieve. The UI pulls the server's hardware inventory directly over HTTPS and adds it to the same list. *(BMC credentials are used in transit only and are never written to disk.)*
@@ -226,6 +227,34 @@ Once all of your target servers appear on the **Discovered Nodes** page, you are
    - Monitor job progress and live redacted logs directly from the Web UI.
    - A full bare-metal OpenShift installation typically takes **35–60 minutes** depending on server speed and disk type. Servers will reboot once or twice during installation—this is normal.
    - When the install completes, the Web UI reports **Succeeded**, and your OpenShift cluster is ready for use!
+
+---
+
+## No Working iLO / iDRAC? (Manual / PXE-Only Path)
+
+> **Good news: you do NOT need working iLO, iDRAC, or Redfish BMCs to discover hardware or install OpenShift.**  
+> Out-of-band management (BMC) is a convenience, never a requirement. If a server's iLO/iDRAC is dead, unlicensed, unplugged, or has an unknown password, use the steps below. Everything else in this handbook stays the same.
+
+### Discovery Without iLO
+1. Power on each server by hand (the physical power button, or the PDU outlet).
+2. As it starts, press the BIOS/UEFI one-time boot key (usually `F12`, `F11`, or `F9` depending on the vendor).
+3. Choose **IPv4 Network / PXE Boot** on the port cabled to the Bastion's switch. The server boots the discovery image and reports itself to the Web UI exactly as in [Step 3](#step-3-discover-your-bare-metal-servers).
+4. Missing BMC/IPMI details are safely ignored: the server simply shows **"Not reported"** for its BMC, and you can still assign roles, pick disks and NICs, and click **Generate Ansible Files**.
+5. If PXE is blocked on that server too, write the discovery ISO (`http://edge.example.internal:8080/pub/discovery/hw-discovery.iso`) to a USB stick (see Option B below for how) and boot from USB instead.
+
+### Install Without iLO — Option A: Network Boot (PXE/iPXE)
+- On a Bastion build that supports it (build-the-builder), set `ocp_cluster_agent_iso_pxe_enabled: true`. The Bastion then runs `openshift-install agent create pxe-files` and serves the OpenShift Agent-based installer's kernel, initrd, and rootfs over iPXE.
+- When the Web UI says the install is waiting for nodes to boot, power on each node and PXE-boot it (same one-time boot key as above). The nodes pick up the installer and the install continues on its own.
+
+### Install Without iLO — Option B: USB Stick
+1. Get the installer image `agent.x86_64.iso`:
+   - copy it off the Bastion (for example with WinSCP, or `scp admin@192.0.2.10:<path-shown-in-the-install-log>/agent.x86_64.iso .`), **or**
+   - when the Bastion has `ocp_cluster_agent_iso_publish_enabled: true`, download it in your browser from the Bastion HTTP URL printed in the install log (on `http://edge.example.internal:8080/`).
+2. Write it to a USB drive (8 GB or larger; **this erases the stick**):
+   - Windows: **Rufus** (choose "DD image" mode if asked) or **Fedora Media Writer**.
+   - macOS / Linux: **Fedora Media Writer**, or `sudo dd if=agent.x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync` (replace `/dev/sdX` with the USB device; double-check it).
+3. Plug the stick into each node, power on, press the one-time boot key, and choose the USB device. Make one stick per node or move it from node to node once each has booted the installer.
+4. Watch progress in the Web UI as usual. When nodes reboot to install to disk, remove the USB stick if the server keeps booting from it.
 
 ---
 
@@ -281,7 +310,7 @@ Stay calm—almost every issue on an air-gapped site has a fast, safe fix.
   1. Reboot the server and press the one-time boot menu key (`F11` or `F12`).
   2. Choose **IPv4 Network / PXE Boot** on the port connected to the Bastion's switch.
   3. Check the Ethernet port link lights on both the server and the switch.
-  4. If PXE is blocked on that server, use **Step 3 — Option A (BMC/Redfish)** or **Option B (Virtual Media ISO at `http://edge.example.internal:8080/pub/discovery/hw-discovery.iso`)**.
+  4. If PXE is blocked on that server, use **Step 3 — Option A (BMC/Redfish)** or **Option B (Virtual Media ISO at `http://edge.example.internal:8080/pub/discovery/hw-discovery.iso`)**. No working iLO? Write that ISO to a USB stick instead: see [No Working iLO / iDRAC?](#no-working-ilo--idrac-manual--pxe-only-path).
 
 ---
 
