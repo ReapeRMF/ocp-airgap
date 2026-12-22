@@ -206,7 +206,6 @@ def test_inband_discovery_check_mode_is_safe(tmp_path):
     assert result.returncode == 0, output(result)
 
 
-
 # --- Discovery image rebuild guard -------------------------------------------
 #
 # build-ipa.yml rebuilds only when asked (hw_discovery_force_rebuild), when a

@@ -30,6 +30,8 @@ dependencies:
 # and their tests (roles/<role>/tests/) ship with the collection.
 build_ignore:
   - .git
+  # ansible-lint caches a copy of the collection here when run at the root.
+  - .ansible
   - .github
   - .gitignore
   - .gitattributes

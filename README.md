@@ -94,6 +94,11 @@ collections:
     version: "2.1.0"
 ```
 
+Listing `community.general` and `ansible.posix` there is optional. The collection
+already declares both in its `galaxy.yml` `dependencies`, and installing
+`reapermf.ocp_discovery` installs them too. List them only when you want to pin
+exact versions yourself.
+
 Then call the roles by their fully qualified names:
 
 ```yaml

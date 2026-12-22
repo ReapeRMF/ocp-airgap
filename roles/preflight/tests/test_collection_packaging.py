@@ -31,6 +31,12 @@ COLLECTION = "reapermf.ocp_discovery"
 VERSION = "1.0.0"
 ROLES = ("hw_collector", "hw_discovery", "preflight")
 
+# Never copy git metadata, caches, or built tarballs. ".ansible" is the cache
+# ansible-lint writes at the repository root; galaxy.yml build_ignore also
+# excludes it, and test_root_ansible_lint_cache_is_excluded_from_tarball checks
+# that on purpose.
+COPY_IGNORE = shutil.ignore_patterns(".git", ".ansible", "__pycache__", ".pytest_cache", "*.tar.gz")
+
 needs_ansible = pytest.mark.skipif(
     ANSIBLE is None or GALAXY is None, reason="ansible-playbook and ansible-galaxy are required"
 )
@@ -87,12 +93,7 @@ def built(tmp_path_factory):
         pytest.skip("ansible-playbook and ansible-galaxy are required")
     work = tmp_path_factory.mktemp("collection")
     src = work / "src"
-    shutil.copytree(
-        REPO,
-        src,
-        ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", "*.tar.gz"),
-        symlinks=True,
-    )
+    shutil.copytree(REPO, src, ignore=COPY_IGNORE, symlinks=True)
     dist = work / "dist"
     dist.mkdir()
     result = run([GALAXY, "collection", "build", "--output-path", str(dist)], cwd=src)
@@ -107,16 +108,40 @@ def built(tmp_path_factory):
     return {"work": work, "tarball": tarball, "cols": cols, "installed": installed}
 
 
+def configured_collections_paths():
+    """Collections paths the installed Ansible searches, from its own config.
+
+    ansible-config honours ANSIBLE_COLLECTIONS_PATH, ansible.cfg, and the
+    version's defaults, so dependencies installed in a non-standard location
+    are still found. Falls back to ANSIBLE_COLLECTIONS_PATH from the
+    environment when ansible-config is missing or its output cannot be read.
+    """
+    config = shutil.which("ansible-config")
+    if config:
+        result = subprocess.run([config, "dump", "--format", "json"], capture_output=True, text=True)
+        start = result.stdout.find("[")
+        try:
+            entries = json.loads(result.stdout[start:]) if result.returncode == 0 and start >= 0 else []
+        except ValueError:
+            entries = []
+        for entry in entries if isinstance(entries, list) else []:
+            if isinstance(entry, dict) and entry.get("name") == "COLLECTIONS_PATHS":
+                value = entry.get("value") or []
+                if isinstance(value, str):
+                    value = value.split(os.pathsep)
+                return [os.path.expanduser(str(p)) for p in value if p]
+    raw = os.environ.get("ANSIBLE_COLLECTIONS_PATH", "")
+    return [os.path.expanduser(p) for p in raw.split(os.pathsep) if p]
+
+
 def fqcn_env(built):
     # Only the installed collection is on the roles path, so a short role name
     # cannot resolve by accident.
-    # Keep the default collections paths after the temporary one, so the
+    # Keep the configured collections paths after the temporary one, so the
     # collection dependencies (community.general, ansible.posix) still resolve.
-    default_cols = os.pathsep.join(
-        [str(Path.home() / ".ansible" / "collections"), "/usr/share/ansible/collections"]
-    )
+    paths = [str(built["cols"])] + [p for p in configured_collections_paths() if p != str(built["cols"])]
     return {
-        "ANSIBLE_COLLECTIONS_PATH": str(built["cols"]) + os.pathsep + default_cols,
+        "ANSIBLE_COLLECTIONS_PATH": os.pathsep.join(paths),
         "ANSIBLE_ROLES_PATH": str(built["work"] / "no-roles"),
     }
 
@@ -158,6 +183,62 @@ def test_tarball_contains_only_collection_files(built):
     assert not stray, stray
     repo_only = [n for n in names if n.split("/")[0] in {"playbooks", "environments", "docs", ".github"}]
     assert not repo_only, repo_only
+    # No hidden files or caches (for example the .ansible/ ansible-lint cache).
+    hidden = [n for n in names if any(part.startswith(".") for part in n.split("/") if part)]
+    assert not hidden, hidden
+
+
+def _tarball_names(tarball):
+    with tarfile.open(tarball) as tar:
+        return [n[2:] if n.startswith("./") else n for n in tar.getnames()]
+
+
+@needs_ansible
+def test_root_ansible_lint_cache_is_excluded_from_tarball(tmp_path):
+    """A .ansible/ cache at the repository root never ships in the tarball.
+
+    ansible-lint creates .ansible/collections/ansible_collections/<ns>/<name>/
+    when run at the collection root. Build a copy that has such a cache, and
+    copy it without the test's own ignore list, so this checks galaxy.yml
+    build_ignore itself.
+    """
+    src = tmp_path / "src"
+    shutil.copytree(REPO, src, ignore=shutil.ignore_patterns(".git", ".ansible", "__pycache__", "*.tar.gz"),
+                    symlinks=True)
+    cache = src / ".ansible" / "collections" / "ansible_collections" / "reapermf" / "ocp_discovery" / "roles"
+    shutil.copytree(src / "roles", cache)
+    (src / ".ansible" / "collections" / "marker.txt").write_text("ansible-lint cache\n")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    result = run([GALAXY, "collection", "build", "--output-path", str(dist)], cwd=src)
+    assert result.returncode == 0, output(result)
+    names = _tarball_names(dist / f"reapermf-ocp_discovery-{VERSION}.tar.gz")
+    leaked = [n for n in names if ".ansible" in n.split("/") or n.endswith("marker.txt")]
+    assert not leaked, leaked[:10]
+    for role in ROLES:
+        assert f"roles/{role}/tasks/main.yml" in names
+
+
+@needs_ansible
+def test_build_fixture_copy_skips_root_ansible_lint_cache(tmp_path):
+    """The build fixture's copy ignores a .ansible/ cache left by ansible-lint."""
+    repo = tmp_path / "repo"
+    (repo / ".ansible" / "collections").mkdir(parents=True)
+    (repo / ".ansible" / "collections" / "marker.txt").write_text("cache\n")
+    (repo / "galaxy.yml").write_text("namespace: reapermf\n")
+    dst = tmp_path / "copy"
+    shutil.copytree(repo, dst, ignore=COPY_IGNORE, symlinks=True)
+    assert (dst / "galaxy.yml").is_file()
+    assert not (dst / ".ansible").exists()
+
+
+def test_configured_collections_paths_follow_ansible_config(monkeypatch, tmp_path):
+    """Dependency collections are looked up where Ansible is configured to find them."""
+    if shutil.which("ansible-config") is None:
+        pytest.skip("ansible-config is required")
+    custom = tmp_path / "custom-collections"
+    monkeypatch.setenv("ANSIBLE_COLLECTIONS_PATH", str(custom))
+    assert str(custom) in configured_collections_paths()
 
 
 @needs_ansible

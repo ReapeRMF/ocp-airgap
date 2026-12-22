@@ -402,7 +402,6 @@
   when:
     - hw_discovery_rebuild_needed | bool
     - not (ansible_check_mode | bool)
-    - hw_discovery_publish is succeeded
     - >-
       (hw_discovery_publish.results | default([])
        | rejectattr('skipped', 'defined') | list | length) == 2
