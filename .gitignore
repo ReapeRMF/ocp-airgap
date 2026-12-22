@@ -3,6 +3,8 @@
 # =========================
 *.retry
 ansible.log
+# ansible-lint cache (a copy of the collection) when lint runs at the root.
+.ansible/
 ansible-navigator.log
 
 # =========================
