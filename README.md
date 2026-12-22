@@ -1,9 +1,39 @@
 # Bare-Metal Hardware Discovery & Telemetry (Air-Gapped)
 
+> ### New to Git or Linux? Start here
+>
+> You do **not** need to know Git, Linux, or the command line to read and use this project. To get a copy:
+>
+> 1. On this GitHub page, click the green **Code** button near the top right of the file list.
+> 2. Click **Download ZIP**. Your browser saves `ocp-airgap-main.zip`.
+> 3. Unzip it. On Windows or macOS, double-click the ZIP file. On Linux, open a terminal in the folder where it was saved and run:
+>
+>    ```bash
+>    unzip ocp-airgap-main.zip && cd ocp-airgap-main
+>    ```
+>
+> 4. Open [`docs/FIELD_HANDBOOK.md`](docs/FIELD_HANDBOOK.md), the beginner-friendly **Operator & Field Handbook**. It walks you step by step, in plain English, from a prepared USB drive to discovered bare-metal servers and a running OpenShift cluster, with no internet required.
+>
+> If you already use Git, you can clone the repository instead:
+>
+> ```bash
+> git clone https://github.com/ReapeRMF/ocp-airgap.git
+> ```
+>
+> #### How these repos fit together
+>
+> | Repository | What it is for |
+> | --- | --- |
+> | [ReapeRMF/ocp-airgap](https://github.com/ReapeRMF/ocp-airgap) | This repo: PXE discovery, hardware collector, preflight/status (`reapermf.ocp_discovery` Ansible collection) and the beginner Field Handbook ([`docs/FIELD_HANDBOOK.md`](docs/FIELD_HANDBOOK.md)). |
+> | [ReapeRMF/ocp-metal-ui](https://github.com/ReapeRMF/ocp-metal-ui) | Web UI and PostgreSQL single source of truth for discovered hardware and install jobs. |
+> | [ReapeRMF/ocp-bastion-bootc](https://github.com/ReapeRMF/ocp-bastion-bootc) | Image Mode (`bootc`) + Podman Quadlets air-gapped bastion prototype. |
+> | [ReapeRMF/ocp-virtual-metal-lab](https://github.com/ReapeRMF/ocp-virtual-metal-lab) | Virtual Bare-Metal Lab-in-a-Box (QEMU/KVM + `sushy-tools` Redfish + isolated PXE bridge). |
+
 This repository automates a small, stateless hardware discovery setup for bare-metal servers. It builds a CentOS Stream 9 Ironic Python Agent (IPA) discovery image, serves it over PXE/iPXE from a bastion, and runs a token-protected Gunicorn/Flask collector that stores each server's hardware report and writes a per-server next-boot iPXE script. Use it on its own (standalone mode) or take only the reusable roles into a larger air-gapped builder pipeline (integrated mode). This repository does not configure DHCP or TFTP; a DHCP service on the bastion is managed outside these playbooks.
 
 ## Contents
 
+- [New to Git or Linux? Start here](#new-to-git-or-linux-start-here)
 - [Two ways to use this repository](#two-ways-to-use-this-repository)
 - [Repository layout](#repository-layout)
 - [Ansible collection (reapermf.ocp_discovery)](#ansible-collection-reapermfocp_discovery)
