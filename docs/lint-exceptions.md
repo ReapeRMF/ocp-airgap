@@ -57,7 +57,7 @@ No task ever rendered `dhcpd.conf.j2` or `dnsmasq.conf.j2`, so this repository d
 
 ### Hardcoded path, not a credential
 
-`seed_airgap_bundle.yml` still defaults `staging_dir` to `/home/<user>/airgap_shipment`. Override with `-e seed_staging_dir=...`. No passwords, tokens, or API keys are committed. gitleaks covers that in CI.
+`seed_airgap_bundle.yml` defaults `staging_dir` to `$HOME/airgap_shipment` (or `/var/tmp/airgap_shipment` when `HOME` is unset). Override with `-e seed_staging_dir=...`. No passwords, tokens, or API keys are committed. gitleaks covers that in CI.
 
 `ansible.cfg` sets `host_key_checking = False`. `environments/dev/hosts` sets `ansible_connection=local` for localhost, and the bogus `ENV=environments/dev` host line is gone.
 

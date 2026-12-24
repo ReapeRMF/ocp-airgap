@@ -5,8 +5,9 @@
   become: false
   gather_facts: true
   vars:
-    # Historical default is a specific user home. Override with -e seed_staging_dir=...
-    staging_dir: "{{ seed_staging_dir | default('/home/dstratfo/airgap_shipment') }}"
+    # Defaults to the running user's own home (falls back to /var/tmp when HOME
+    # is unset or empty). Override with -e seed_staging_dir=...
+    staging_dir: "{{ seed_staging_dir | default((ansible_env.HOME | default('/var/tmp', true)) ~ '/airgap_shipment', true) }}"
 
     # Primary-key fingerprints from "gpg --with-colons" output.
     # GnuPG prints the "fpr" record of a primary key after its "pub" record,
