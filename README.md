@@ -26,6 +26,7 @@
 >
 > | Repository | What it is for |
 > | --- | --- |
+> | [ReapeRMF/btb-public](https://github.com/ReapeRMF/btb-public) | Public, sanitized bastion/builder Ansible automation (site-overlay architecture): builds the offline bastion media and runs the OpenShift installer roles. |
 > | [ReapeRMF/ocp-airgap](https://github.com/ReapeRMF/ocp-airgap) | This repo: PXE discovery, hardware collector, preflight/status (`reapermf.ocp_discovery` Ansible collection) and the beginner Field Handbook ([`docs/FIELD_HANDBOOK.md`](docs/FIELD_HANDBOOK.md)). |
 > | [ReapeRMF/ocp-metal-ui](https://github.com/ReapeRMF/ocp-metal-ui) | Web UI and PostgreSQL single source of truth for discovered hardware and install jobs. |
 > | [ReapeRMF/ocp-bastion-bootc](https://github.com/ReapeRMF/ocp-bastion-bootc) | Image Mode (`bootc`) + Podman Quadlets air-gapped bastion prototype. |
@@ -56,6 +57,8 @@ This repository automates a small, stateless hardware discovery setup for bare-m
 | **Integrated pipeline** (for example an external air-gapped builder pipeline such as `build-the-builder`) | Another pipeline already seeds the online bundle, stages the bastion, and compiles the IPA discovery image. | Only the reusable roles `roles/hw_collector` and `roles/hw_discovery`, called from the pipeline's own playbooks. The three standalone-only playbooks below are **superseded** in this mode. |
 
 ### Standalone-only playbooks
+
+> **Note for new users:** for building the offline bastion, new users should start with [ReapeRMF/btb-public](https://github.com/ReapeRMF/btb-public), which seeds the online bundle and stages the bastion as part of the full pipeline. The legacy standalone bastion-seeding plays below still work exactly as before and are kept unchanged for standalone use and for compatibility with the `v1.0.0` release.
 
 These playbooks are for standalone mode. When an external builder pipeline handles the same job, they are **standalone-only / superseded**; do not run them alongside the pipeline, because both would write the same bastion paths.
 
